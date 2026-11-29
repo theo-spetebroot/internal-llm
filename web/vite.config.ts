@@ -28,6 +28,8 @@ export default defineConfig(({ mode }) => {
       setupFiles: ['src/test/setup.ts'],
       restoreMocks: true,
       unstubGlobals: true,
+      // Exposes `gc()` to the test workers, for the tests that force a garbage collection.
+      execArgv: ['--expose-gc'],
     },
   };
 });
