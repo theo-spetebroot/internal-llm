@@ -55,10 +55,10 @@ export function Sidebar({ variant, onCollapse, onNavigate }: SidebarProps) {
         <Button asChild variant="outline" className="w-full justify-start gap-2.5 px-3.5">
           <Link to="/" onClick={onNavigate} aria-keyshortcuts={NEW_CONVERSATION_ARIA_SHORTCUTS}>
             <Plus className="size-[18px]" strokeWidth={1.8} aria-hidden="true" />
-            <span className="flex-1 text-left">Nouvelle conversation</span>
+            <span className="min-w-0 flex-1 truncate text-left">Nouvelle conversation</span>
             <kbd
               aria-hidden="true"
-              className="hidden font-mono text-[11px] font-medium text-ink-3 md:inline"
+              className="hidden shrink-0 font-mono text-[11px] font-medium text-ink-3 md:inline"
             >
               {newConversationShortcutLabel()}
             </kbd>
