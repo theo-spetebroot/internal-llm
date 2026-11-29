@@ -1,29 +1,35 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 
-function isApplePlatform(): boolean {
-  return /Mac|iPhone|iPad/.test(navigator.userAgent);
-}
-
-/** How the shortcut is written for this platform (keyboard hint, tooltips). */
+/** How the shortcut is written (keyboard hint, tooltips). */
 export function newConversationShortcutLabel(): string {
-  return isApplePlatform() ? '⌘⇧O' : 'Ctrl+Maj+O';
+  return 'Alt+N';
 }
 
 /** Value of `aria-keyshortcuts` for the controls that start a new conversation. */
-export const NEW_CONVERSATION_ARIA_SHORTCUTS = 'Control+Shift+O Meta+Shift+O';
+export const NEW_CONVERSATION_ARIA_SHORTCUTS = 'Alt+N';
 
 /**
- * Ctrl+Shift+O (⌘⇧O on a Mac) opens a new conversation from anywhere in the app, like the
- * "Nouvelle conversation" button. Either modifier is accepted on every platform.
+ * Alt+N, on the physical key (`event.code`): with Alt held, the character depends on the layout,
+ * and Caps Lock changes its case. Any other modifier is refused, in particular Ctrl+Alt, which is
+ * how Windows reports AltGr on an AZERTY keyboard.
+ */
+function isNewConversationKey(event: KeyboardEvent): boolean {
+  return (
+    event.code === 'KeyN' && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+  );
+}
+
+/**
+ * Alt+N opens a new conversation from anywhere in the app, like the "Nouvelle conversation"
+ * button, including while typing: it types no character.
  */
 export function useNewConversationShortcut(onTrigger?: () => void): void {
   const navigate = useNavigate();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const modifier = event.ctrlKey || event.metaKey;
-      if (!modifier || !event.shiftKey || event.altKey || event.key.toLowerCase() !== 'o') return;
+      if (!isNewConversationKey(event)) return;
       event.preventDefault();
       onTrigger?.();
       // A new history entry each time: the home page re-mounts and focuses its composer, even
