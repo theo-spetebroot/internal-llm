@@ -227,6 +227,9 @@ per client address, over a sliding window:
 - Past a limit the route answers `429` with a `Retry-After` header (seconds) and checks nothing:
   a correct password gets `429` too. An unknown e-mail is limited like a real one, so the answer
   reveals nothing about which accounts exist.
+- The login form of the web client reads `Retry-After` and shows how long to wait, counting down
+  every second, with the submit button held back until it is over. When the header is missing or
+  unusable it shows a message without a duration and leaves the button enabled.
 - A valid login does not use up the quota. It clears the e-mail's attempts, so a user who
   mistyped a few times starts afresh, and gives back its own slot of the address limit. It does
   not clear the failures made from that address: a valid account cannot be used to reset the
