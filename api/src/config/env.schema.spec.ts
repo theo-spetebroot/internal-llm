@@ -54,6 +54,36 @@ describe('TRUST_PROXY', () => {
   });
 });
 
+describe('login rate limit variables', () => {
+  const parse = (name: string, value?: string) =>
+    envSchema.safeParse(value === undefined ? minimal : { ...minimal, [name]: value });
+
+  it('default to 5 attempts per e-mail, 20 per address, within 60 seconds', () => {
+    const { data } = parse('LOGIN_RATE_LIMIT_EMAIL_MAX');
+    expect(data?.LOGIN_RATE_LIMIT_EMAIL_MAX).toBe(5);
+    expect(data?.LOGIN_RATE_LIMIT_IP_MAX).toBe(20);
+    expect(data?.LOGIN_RATE_LIMIT_WINDOW_SECONDS).toBe(60);
+  });
+
+  it('read numbers, given as strings like any environment variable', () => {
+    expect(parse('LOGIN_RATE_LIMIT_EMAIL_MAX', '3').data?.LOGIN_RATE_LIMIT_EMAIL_MAX).toBe(3);
+    expect(parse('LOGIN_RATE_LIMIT_IP_MAX', '50').data?.LOGIN_RATE_LIMIT_IP_MAX).toBe(50);
+    expect(
+      parse('LOGIN_RATE_LIMIT_WINDOW_SECONDS', '300').data?.LOGIN_RATE_LIMIT_WINDOW_SECONDS,
+    ).toBe(300);
+  });
+
+  it.each([
+    'LOGIN_RATE_LIMIT_EMAIL_MAX',
+    'LOGIN_RATE_LIMIT_IP_MAX',
+    'LOGIN_RATE_LIMIT_WINDOW_SECONDS',
+  ])('refuse an empty, zero, negative, fractional or non-numeric %s', (name) => {
+    for (const value of ['0', '-1', '1.5', 'abc', '']) {
+      expect(parse(name, value).success, `${name}=${JSON.stringify(value)}`).toBe(false);
+    }
+  });
+});
+
 describe('api/.env.example', () => {
   it('lists exactly the variables of the env schema, plus the test-only ones', () => {
     expect(Object.keys(example).sort()).toEqual(

@@ -33,6 +33,16 @@ export const envSchema = z.object({
    */
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 
+  /**
+   * Login brute-force protection (POST /api/auth/login). Only attempts that end in an error are
+   * held against the caller: a valid login gives its slot back. Past a limit the route answers
+   * 429 with a Retry-After header. The state is in memory (one API instance). The upper bounds
+   * only catch typos.
+   */
+  LOGIN_RATE_LIMIT_EMAIL_MAX: z.coerce.number().int().min(1).max(1000).default(5),
+  LOGIN_RATE_LIMIT_IP_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
+  LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
+
   /** Which `LlmProvider` implementation answers (see llm/llm-provider.registry.ts). */
   LLM_PROVIDER: z.enum(LLM_PROVIDER_NAMES).default('mock'),
   /** Stream tokens when the provider supports it; otherwise wait for the full answer. */
