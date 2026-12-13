@@ -28,7 +28,30 @@ class RecordingProvider implements LlmProvider {
   tokenDelayMs = 0;
   /** Usage reported with every complete answer, like a provider that knows the real figures. */
   reportedUsage: LlmUsage | undefined;
+  /**
+   * Tokens streamed instead of the mock's answer (about 80 tokens, each one costing a timer
+   * tick, i.e. up to 15 ms on Windows even without a delay): a short answer keeps a test fast.
+   */
+  tokens: string[] | undefined;
+  /** Set by `holdAfterFirstToken`, taken by the next streamed answer. */
+  hold: Promise<void> | undefined;
   private readonly mock = new MockLlmProvider({ tokenDelayMs: { min: 0, max: 0 } });
+
+  /**
+   * Makes the next streamed answer stop after its first token until the returned function is
+   * called. Unlike a per-token delay, how long a conversation stays busy then
+   * depends on the test only, not on the speed of the machine or of its timers.
+   */
+  holdAfterFirstToken(): () => void {
+    let release: () => void = () => undefined;
+    // The executor runs at once, so `release` is the promise's resolver when it is returned.
+    this.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      release();
+    };
+  }
 
   async chat(messages: LlmMessage[], options: LlmRequestOptions): Promise<LlmChatResult> {
     this.calls.push(messages);
@@ -41,9 +64,15 @@ class RecordingProvider implements LlmProvider {
     options: LlmRequestOptions,
   ): AsyncGenerator<string, LlmUsage | undefined> {
     this.calls.push(messages);
-    for await (const token of this.mock.chatStream(messages, options)) {
+    // Only the answer that starts next is held: the ones after it stream freely.
+    const hold = this.hold;
+    this.hold = undefined;
+    let isFirstToken = true;
+    for await (const token of this.tokens ?? this.mock.chatStream(messages, options)) {
       await sleep(this.tokenDelayMs, options.signal);
       yield token;
+      if (isFirstToken) await hold;
+      isFirstToken = false;
     }
     return this.reportedUsage;
   }
@@ -78,6 +107,8 @@ describe('Chat (e2e)', () => {
     await resetDatabase(prisma);
     provider.calls.length = 0;
     provider.tokenDelayMs = 0;
+    provider.tokens = undefined;
+    provider.hold = undefined;
     provider.reportedUsage = undefined;
     llmOptions.stream = true;
     cookie = await loginAs(http, await createTestUser(prisma, 'Alice'));
@@ -412,15 +443,24 @@ describe('Chat (e2e)', () => {
     });
 
     it('answers 409 while an answer is being generated in the same conversation', async () => {
-      provider.tokenDelayMs = 20;
-      // supertest requests are lazy: `then` actually sends this one, without awaiting it.
-      const pending = send('first')
-        .expect(200)
-        .then(() => undefined);
-      await waitFor(async () => (await storedMessages()).length > 0);
+      // Short answers, and the first one stops after its first token until released: the
+      // conversation stays busy for as long as this test needs, however fast the machine is.
+      provider.tokens = ['First', ' answer.'];
+      const release = provider.holdAfterFirstToken();
+      try {
+        // supertest requests are lazy: `then` actually sends this one, without awaiting it.
+        const pending = send('first')
+          .expect(200)
+          .then(() => undefined);
+        await waitFor(async () => (await storedMessages()).length > 0);
 
-      await send('second').expect(409);
-      await pending;
+        await send('second').expect(409);
+        release();
+        await pending;
+      } finally {
+        // Also on a failed assertion: a held stream would otherwise never end.
+        release();
+      }
       await send('third').expect(200);
     });
   });
