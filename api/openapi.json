@@ -31,6 +31,9 @@
           },
           "401": {
             "description": "Invalid email or password"
+          },
+          "429": {
+            "description": "Too many login attempts for this email or from this address; the Retry-After header gives the number of seconds to wait. Nothing is checked while the limit is exceeded, a correct password included."
           }
         },
         "tags": [

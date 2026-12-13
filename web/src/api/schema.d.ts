@@ -365,6 +365,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Too many login attempts for this email or from this address; the Retry-After header gives the number of seconds to wait. Nothing is checked while the limit is exceeded, a correct password included. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     AuthController_logout: {

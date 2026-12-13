@@ -34,6 +34,9 @@ export const TEST_ENV = {
   COOKIE_SECURE: 'false',
   // One proxy, like the Compose stack: tests send X-Forwarded-For as Nginx would.
   TRUST_PROXY: '1',
+  // Every test logs in from the same address: keep the per-address limit out of the way. The
+  // rate limit tests build their own limiter with small limits.
+  LOGIN_RATE_LIMIT_IP_MAX: '10000',
   // Small limit so that validation tests stay cheap.
   MAX_MESSAGE_LENGTH: '100',
 } as const;
