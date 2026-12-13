@@ -24,6 +24,24 @@ export const envSchema = z.object({
     .default(7 * 24 * 60 * 60),
   /** Set to true once the app is served over HTTPS (cookie then only sent over TLS). */
   COOKIE_SECURE: z.stringbool().default(false),
+  /**
+   * Number of reverse proxies between the clients and the API. Express then takes the client
+   * address from `X-Forwarded-For`, counting that many hops from the right (what a client sends
+   * sits on the left and is ignored). It must match the real topology: too low, every client
+   * looks like the proxy; too high, a client can forge its own address. 0 = no proxy, the
+   * header is ignored. The upper bound only catches typos.
+   */
+  TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
+
+  /**
+   * Login brute-force protection (POST /api/auth/login). Only attempts that end in an error are
+   * held against the caller: a valid login gives its slot back. Past a limit the route answers
+   * 429 with a Retry-After header. The state is in memory (one API instance). The upper bounds
+   * only catch typos.
+   */
+  LOGIN_RATE_LIMIT_EMAIL_MAX: z.coerce.number().int().min(1).max(1000).default(5),
+  LOGIN_RATE_LIMIT_IP_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
+  LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
 
   /** Which `LlmProvider` implementation answers (see llm/llm-provider.registry.ts). */
   LLM_PROVIDER: z.enum(LLM_PROVIDER_NAMES).default('mock'),

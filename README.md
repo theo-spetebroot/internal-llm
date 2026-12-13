@@ -101,7 +101,8 @@ docker compose down               # stop (add -v to also delete the database vol
 ```
 
 Every variable of `.env.example` is passed to the containers. Set `COOKIE_SECURE=true` once the
-app is served over HTTPS.
+app is served over HTTPS, and `TRUST_PROXY` to the number of reverse proxies in front of the API
+(see [Client address behind the reverse proxy](#client-address-behind-the-reverse-proxy)).
 
 ### Purging old LLM calls
 
@@ -211,6 +212,48 @@ npm run user:promote   # interactive: asks for the email of an existing account
 ```
 
 Scripts can pass `--admin` to `user:create`; `user:promote` also accepts `--email`.
+
+### Login rate limit
+
+`POST /api/auth/login` limits brute-force attempts per e-mail address (trimmed, lower case) and
+per client address, over a sliding window:
+
+| Variable                          | Default | Meaning                                       |
+| --------------------------------- | ------- | --------------------------------------------- |
+| `LOGIN_RATE_LIMIT_EMAIL_MAX`      | 5       | Attempts per e-mail address within the window |
+| `LOGIN_RATE_LIMIT_IP_MAX`         | 20      | Attempts per client address within the window |
+| `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | 60      | Length of the window                          |
+
+- Past a limit the route answers `429` with a `Retry-After` header (seconds) and checks nothing:
+  a correct password gets `429` too. An unknown e-mail is limited like a real one, so the answer
+  reveals nothing about which accounts exist.
+- A valid login does not use up the quota. It clears the e-mail's attempts, so a user who
+  mistyped a few times starts afresh, and gives back its own slot of the address limit. It does
+  not clear the failures made from that address: a valid account cannot be used to reset the
+  counter while guessing other people's passwords.
+- Someone who knows an e-mail address can keep that account locked, one window at a time, by
+  failing on purpose. The lock ends by itself; that is accepted for a handful of users.
+- **Single instance only.** The counters live in the memory of the API process. With several API
+  instances each one would count on its own (the real limit is multiplied by the number of
+  instances), and a restart forgets everything. A multi-instance deployment needs a shared
+  store, such as Redis or PostgreSQL, behind the same limiter.
+
+### Client address behind the reverse proxy
+
+Behind Nginx the API only sees Nginx's address, which would make every client look the same.
+`TRUST_PROXY` is the number of reverse proxies between the clients and the API. Express then
+reads the client address from `X-Forwarded-For`, counting that many hops from the right: each
+proxy appends the address it saw (Nginx does with `$proxy_add_x_forwarded_for`), so whatever a
+client puts in the header itself sits on the left and is ignored.
+
+- `0` (the default of the API, and right for local development): the header is ignored.
+- `1` (the default of `docker-compose.yml`): Nginx is the only proxy. Use `2` once a production
+  HTTPS proxy runs in front of Nginx.
+- The value must match the real topology. Too low, and every client shares the proxy's address,
+  so they share one per-address limit. Too high, and a client can forge its own address and
+  dodge the per-address limit (the per-e-mail limit still holds).
+- The API must not be reachable except through the proxy: a client talking to it directly could
+  send any `X-Forwarded-For`. In `docker-compose.yml` only `web` publishes a port.
 
 ### Usage stats
 
