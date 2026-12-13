@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 import { ApiError, api, type User } from '@/api/client';
 
+import { parseRetryAfter } from './rate-limit';
+
 export const sessionQueryKey = ['session'] as const;
 
 /** The logged-in user, or null when there is no valid session. */
@@ -49,12 +51,24 @@ export class InvalidCredentialsError extends Error {
   }
 }
 
+/** The API refused the attempt (429): too many of them for this e-mail address or this client. */
+export class TooManyAttemptsError extends Error {
+  /** Seconds to wait, from `Retry-After`; `undefined` when the header is missing or unusable. */
+  constructor(readonly retryAfterSeconds: number | undefined) {
+    super('Too many login attempts');
+    this.name = 'TooManyAttemptsError';
+  }
+}
+
 export function useLogin() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (credentials: LoginFormInput): Promise<User> => {
       const { data, response } = await api.POST('/api/auth/login', { body: credentials });
       if (response.status === 401) throw new InvalidCredentialsError();
+      if (response.status === 429) {
+        throw new TooManyAttemptsError(parseRetryAfter(response.headers.get('Retry-After')));
+      }
       if (!data) throw new ApiError(response.status);
       return data;
     },
