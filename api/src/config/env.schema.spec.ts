@@ -36,6 +36,24 @@ describe('LLM_CALL_RETENTION_DAYS', () => {
   });
 });
 
+describe('TRUST_PROXY', () => {
+  const parse = (value?: string) =>
+    envSchema.safeParse(value === undefined ? minimal : { ...minimal, TRUST_PROXY: value });
+
+  it('defaults to 0: no proxy is trusted, X-Forwarded-For is ignored', () => {
+    expect(parse().data?.TRUST_PROXY).toBe(0);
+  });
+
+  it('reads a number of hops, given as a string like any environment variable', () => {
+    expect(parse('1').data?.TRUST_PROXY).toBe(1);
+    expect(parse('2').data?.TRUST_PROXY).toBe(2);
+  });
+
+  it.each(['-1', '1.5', 'abc', '11', 'true'])('refuses %j', (value) => {
+    expect(parse(value).success).toBe(false);
+  });
+});
+
 describe('api/.env.example', () => {
   it('lists exactly the variables of the env schema, plus the test-only ones', () => {
     expect(Object.keys(example).sort()).toEqual(

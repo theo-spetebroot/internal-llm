@@ -24,6 +24,14 @@ export const envSchema = z.object({
     .default(7 * 24 * 60 * 60),
   /** Set to true once the app is served over HTTPS (cookie then only sent over TLS). */
   COOKIE_SECURE: z.stringbool().default(false),
+  /**
+   * Number of reverse proxies between the clients and the API. Express then takes the client
+   * address from `X-Forwarded-For`, counting that many hops from the right (what a client sends
+   * sits on the left and is ignored). It must match the real topology: too low, every client
+   * looks like the proxy; too high, a client can forge its own address. 0 = no proxy, the
+   * header is ignored. The upper bound only catches typos.
+   */
+  TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 
   /** Which `LlmProvider` implementation answers (see llm/llm-provider.registry.ts). */
   LLM_PROVIDER: z.enum(LLM_PROVIDER_NAMES).default('mock'),
