@@ -39,13 +39,28 @@ const NETWORK_ERROR_CODES = new Set([
   'UND_ERR_SOCKET',
 ]);
 
-/** True when the error (or one of its causes) is a network-level connection failure. */
-export function isNetworkError(error: unknown): boolean {
+/**
+ * The timeouts of Node's `fetch` itself (300 s without response headers, or between two chunks
+ * of the body). The timeouts of the API are shorter, so these only fire if one was set higher.
+ */
+const FETCH_TIMEOUT_CODES = new Set(['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
+
+function hasErrorCode(error: unknown, codes: ReadonlySet<string>): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
     const code = (current as Error & { code?: unknown }).code;
-    if (typeof code === 'string' && NETWORK_ERROR_CODES.has(code)) return true;
+    if (typeof code === 'string' && codes.has(code)) return true;
     current = current.cause;
   }
   return false;
+}
+
+/** True when the error (or one of its causes) is a network-level connection failure. */
+export function isNetworkError(error: unknown): boolean {
+  return hasErrorCode(error, NETWORK_ERROR_CODES);
+}
+
+/** True when the error (or one of its causes) is a timeout of Node's `fetch`. */
+export function isFetchTimeout(error: unknown): boolean {
+  return hasErrorCode(error, FETCH_TIMEOUT_CODES);
 }

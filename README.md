@@ -383,6 +383,21 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
 - The token usage the server reports is stored as is (`tokensEstimated = false`): when streaming
   it comes in the last chunk, which the API asks for with `stream_options.include_usage`. A server
   that sends none gets estimated figures (`tokensEstimated = true`).
+- **Timeouts.** A model server that is busy with another request, or that has to load its model,
+  can take minutes before the first token (72 s measured for a cold 9B model), so no link of the
+  chain may cut an answer that is slow but alive:
+
+  | Where                                     | Setting                      | Default | Meaning                                                                                               |
+  | ----------------------------------------- | ---------------------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+  | API → model server, until the first token | `LLM_FIRST_TOKEN_TIMEOUT_MS` | 180 s   | `LLM_TIMEOUT` past it. 300 s at most (the limit of Node's `fetch`). Without streaming, the whole call |
+  | API ← model server, between two chunks    | `LLM_TIMEOUT_MS`             | 60 s    | `LLM_TIMEOUT` past it. A chunk of reasoning counts: the model is alive                                |
+  | API → browser, while nothing is produced  | `SSE_HEARTBEAT_MS` (code)    | 15 s    | A `: ping` comment, from the moment the stream opens                                                  |
+  | Nginx, between two writes of the API      | `proxy_read_timeout`         | 300 s   | Must stay far above the heartbeat (`web/nginx/default.conf.template`)                                 |
+
+  The web client says so after 5 s without a first token ("Le modèle démarre ou traite d’autres
+  demandes…"): the model server does not tell where a request is in its queue. Behind another
+  proxy, keep its read timeout above 15 s and, to be safe, above `LLM_FIRST_TOKEN_TIMEOUT_MS`.
+
 - What the user sees when the model server fails (the detail the server gave only goes to the
   logs), and what happens to the part of the answer already received: it is kept, marked as
   interrupted.

@@ -111,6 +111,32 @@ describe('message rate limit settings', () => {
   );
 });
 
+describe('LLM timeouts', () => {
+  const parse = (env: Record<string, string>) => envSchema.safeParse({ ...minimal, ...env });
+
+  it('waits 180 s for the first token and tolerates 60 s of silence by default', () => {
+    expect(parse({}).data).toMatchObject({
+      LLM_FIRST_TOKEN_TIMEOUT_MS: 180_000,
+      LLM_TIMEOUT_MS: 60_000,
+    });
+  });
+
+  it('reads both, as strings like any environment variable', () => {
+    expect(
+      parse({ LLM_FIRST_TOKEN_TIMEOUT_MS: '240000', LLM_TIMEOUT_MS: '30000' }).data,
+    ).toMatchObject({ LLM_FIRST_TOKEN_TIMEOUT_MS: 240_000, LLM_TIMEOUT_MS: 30_000 });
+  });
+
+  it('accepts a first token timeout up to the 300 s fetch can wait, and no more', () => {
+    expect(parse({ LLM_FIRST_TOKEN_TIMEOUT_MS: '300000' }).success).toBe(true);
+    expect(parse({ LLM_FIRST_TOKEN_TIMEOUT_MS: '300001' }).success).toBe(false);
+  });
+
+  it.each(['0', '-5', '1.5', 'soon'])('refuses %s as a first token timeout', (value) => {
+    expect(parse({ LLM_FIRST_TOKEN_TIMEOUT_MS: value }).success).toBe(false);
+  });
+});
+
 describe('openai-compatible provider settings', () => {
   const provider = { LLM_PROVIDER: 'openai-compatible' };
   const complete = {

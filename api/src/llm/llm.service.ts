@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { LlmCallOutcome } from '../generated/prisma/enums.js';
 import { raceAbort } from './abort.utils.js';
-import { isNetworkError, LlmError } from './llm.errors.js';
+import { isFetchTimeout, isNetworkError, LlmError } from './llm.errors.js';
 import { type LlmCallRecord, LlmCallRecorder } from './llm-call.recorder.js';
 import type { LlmMessage, LlmProvider, LlmUsage, TokenUsage } from './llm.types.js';
 import { estimateMessagesTokens, estimateTokens } from './token-estimator.js';
@@ -14,11 +14,16 @@ export interface LlmOptions {
   /** Use the provider's streaming API when it has one. */
   stream: boolean;
   /**
-   * Non-streaming: maximum duration of the whole call.
-   * Streaming: maximum silence before the first token and between two tokens, so that a long
+   * Streaming: maximum silence between two chunks once the answer has started, so that a long
    * answer that keeps progressing is never cut.
    */
   timeoutMs: number;
+  /**
+   * Maximum wait for the first token: a server that is busy with another request or loading
+   * its model can take minutes. Without streaming it is the maximum duration of the whole call.
+   * Defaults to `timeoutMs`.
+   */
+  firstTokenTimeoutMs?: number | undefined;
   /** Prepended to every conversation; not stored in the database. */
   systemPrompt?: string | undefined;
 }
@@ -119,15 +124,15 @@ export class LlmService {
     clientSignal.addEventListener('abort', forwardAbort, { once: true });
 
     let timer: NodeJS.Timeout | undefined;
-    const armTimeout = (): void => {
+    const armTimeout = (ms: number): void => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         controller.abort(new LlmTimeoutSignal());
-      }, this.options.timeoutMs);
+      }, ms);
     };
 
     try {
-      armTimeout();
+      armTimeout(this.options.firstTokenTimeoutMs ?? this.options.timeoutMs);
       if (this.options.stream && this.provider.chatStream) {
         const iterator = this.provider.chatStream(messages, { signal: controller.signal });
         try {
@@ -137,7 +142,10 @@ export class LlmService {
               reportedUsage = result.value;
               break;
             }
-            armTimeout();
+            // From now on the model has shown it is alive: only a silence is a timeout.
+            armTimeout(this.options.timeoutMs);
+            // An empty piece is a sign of life with nothing to show (the model is reasoning).
+            if (result.value === '') continue;
             markFirstToken();
             answer += result.value;
             yield result.value;
@@ -210,6 +218,7 @@ export class LlmService {
       return new LlmError('LLM_TIMEOUT', undefined, { cause: error });
     }
     if (error instanceof LlmError) return error;
+    if (isFetchTimeout(error)) return new LlmError('LLM_TIMEOUT', undefined, { cause: error });
     if (isNetworkError(error)) return new LlmError('LLM_UNAVAILABLE', undefined, { cause: error });
     return new LlmError('LLM_ERROR', undefined, { cause: error });
   }

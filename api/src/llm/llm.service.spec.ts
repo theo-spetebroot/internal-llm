@@ -450,6 +450,167 @@ describe('LlmService', () => {
       expect(await collect(service)).toEqual(tokens);
     });
 
+    describe('time to the first token', () => {
+      /** Streams `tokens`, the first one only after `firstDelayMs`, the others `delayMs` apart. */
+      function slowStarter(tokens: string[], firstDelayMs: number, delayMs = 0): LlmProvider {
+        return {
+          name: 'slow-starter',
+          chat: () => never(),
+          async *chatStream(): AsyncGenerator<string, undefined> {
+            await wait(firstDelayMs);
+            for (const token of tokens) {
+              yield token;
+              await wait(delayMs);
+            }
+          },
+        };
+      }
+
+      it('waits for the first token longer than the silence it tolerates afterwards', async () => {
+        const service = newService(slowStarter(['a', 'b'], 150), {
+          ...defaults,
+          timeoutMs: 50,
+          firstTokenTimeoutMs: 1_000,
+        });
+
+        expect(await collect(service)).toEqual(['a', 'b']);
+      });
+
+      it('times out when the first token takes longer than its own limit', async () => {
+        const service = newService(slowStarter(['a'], 300), {
+          ...defaults,
+          timeoutMs: 1_000,
+          firstTokenTimeoutMs: 80,
+        });
+
+        await expectLlmError(collect(service), 'LLM_TIMEOUT');
+      });
+
+      it('applies the silence limit, not the first token one, once the answer has started', async () => {
+        const provider: LlmProvider = {
+          name: 'stalling',
+          chat: () => never(),
+          async *chatStream(): AsyncGenerator<string, undefined> {
+            yield 'first';
+            await never();
+          },
+        };
+        const service = newService(provider, {
+          ...defaults,
+          timeoutMs: 50,
+          firstTokenTimeoutMs: 10_000,
+        });
+        const started = performance.now();
+
+        await expectLlmError(collect(service), 'LLM_TIMEOUT');
+
+        expect(performance.now() - started).toBeLessThan(2_000);
+      });
+
+      it('uses the first token limit for a call that is not streamed', async () => {
+        const provider: LlmProvider = {
+          name: 'one-shot',
+          chat: async () => {
+            await wait(150);
+            return { text: 'slow but there' };
+          },
+        };
+
+        expect(
+          await collect(
+            newService(provider, {
+              ...defaults,
+              stream: false,
+              timeoutMs: 50,
+              firstTokenTimeoutMs: 1_000,
+            }),
+          ),
+        ).toEqual(['slow but there']);
+      });
+
+      it('defaults the first token limit to the silence limit', async () => {
+        const service = newService(slowStarter(['a'], 300), { ...defaults, timeoutMs: 80 });
+
+        await expectLlmError(collect(service), 'LLM_TIMEOUT');
+      });
+
+      describe('signs of life while the model reasons', () => {
+        /** Sends an empty piece every `everyMs` for `forMs`, then the text. */
+        function reasoning(forMs: number, everyMs: number, tokens: string[]): LlmProvider {
+          return {
+            name: 'reasoning',
+            chat: () => never(),
+            async *chatStream(): AsyncGenerator<string, undefined> {
+              for (let elapsed = 0; elapsed < forMs; elapsed += everyMs) {
+                await wait(everyMs);
+                yield '';
+              }
+              yield* tokens;
+            },
+          };
+        }
+
+        it('does not time out while the pieces keep coming, though the text is late', async () => {
+          // 300 ms of reasoning, with a first token limit of 100 ms and a silence limit of 100 ms.
+          const service = newService(reasoning(300, 30, ['Hello']), {
+            ...defaults,
+            timeoutMs: 100,
+            firstTokenTimeoutMs: 100,
+          });
+
+          expect(await collect(service)).toEqual(['Hello']);
+        });
+
+        it('does not pass the empty pieces on, nor count them as the first token', async () => {
+          const service = newService(reasoning(120, 30, ['Hello', ' world']), {
+            ...defaults,
+            timeoutMs: 500,
+          });
+          records.length = 0;
+
+          expect(await collect(service)).toEqual(['Hello', ' world']);
+
+          expect(records[0]?.timeToFirstTokenMs).toBeGreaterThanOrEqual(100);
+        });
+
+        it('times out when the reasoning stops and the text never comes', async () => {
+          const provider: LlmProvider = {
+            name: 'reasoning-then-nothing',
+            chat: () => never(),
+            async *chatStream(): AsyncGenerator<string, undefined> {
+              yield '';
+              await never();
+            },
+          };
+          const service = newService(provider, {
+            ...defaults,
+            timeoutMs: 60,
+            firstTokenTimeoutMs: 10_000,
+          });
+
+          await expectLlmError(collect(service), 'LLM_TIMEOUT');
+        });
+      });
+
+      it.each(['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'])(
+        'reports the %s of fetch as a timeout',
+        async (code) => {
+          const provider: LlmProvider = {
+            name: 'fetch',
+            chat: () =>
+              Promise.reject(
+                new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code }) }),
+              ),
+          };
+
+          await expectLlmError(
+            collect(newService(provider, { ...defaults, stream: false })),
+            'LLM_TIMEOUT',
+          );
+        },
+      );
+    });
+
     it('times out a stream that stalls between two tokens', async () => {
       const provider: LlmProvider = {
         name: 'stalling',

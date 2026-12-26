@@ -1,5 +1,5 @@
 import { Square } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 import { LazyMarkdown } from '@/markdown/LazyMarkdown';
@@ -16,6 +16,29 @@ export function UserMessage({ content }: { content: string }) {
       </div>
     </article>
   );
+}
+
+/**
+ * How long the answer may stay empty before the user is told why it takes time. The model server
+ * serves one request at a time and may have to load its model first: the first token can take
+ * over a minute, and the API cannot tell how far in its queue the request is.
+ */
+export const WAITING_NOTICE_DELAY_MS = 5_000;
+
+/** True once `active` has been true for `delayMs` without a break. */
+function useActiveFor(active: boolean, delayMs: number): boolean {
+  const [elapsed, setElapsed] = useState(false);
+  useEffect(() => {
+    if (!active) return undefined;
+    const timer = setTimeout(() => {
+      setElapsed(true);
+    }, delayMs);
+    return () => {
+      clearTimeout(timer);
+      setElapsed(false);
+    };
+  }, [active, delayMs]);
+  return active && elapsed;
 }
 
 interface AssistantMessageProps {
@@ -36,6 +59,8 @@ export function AssistantMessage({
   interrupted = false,
   footer,
 }: AssistantMessageProps) {
+  const waiting = content === '' && streaming;
+  const slow = useActiveFor(waiting, WAITING_NOTICE_DELAY_MS);
   return (
     <article aria-label="Réponse du modèle" aria-busy={streaming || undefined}>
       <p
@@ -59,12 +84,19 @@ export function AssistantMessage({
           streaming && 'is-streaming',
         )}
       >
-        {content === '' && streaming ? (
-          <span className="typing-dots" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </span>
+        {waiting ? (
+          <>
+            <span className="typing-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            {slow && (
+              <p role="status" className="mt-3 font-sans text-sm text-ink-3 italic">
+                Le modèle démarre ou traite d’autres demandes…
+              </p>
+            )}
+          </>
         ) : (
           <LazyMarkdown>{content}</LazyMarkdown>
         )}

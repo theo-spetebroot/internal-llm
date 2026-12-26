@@ -14,8 +14,10 @@ export type SseResponse = Pick<
  * Writes chat events as Server-Sent Events on a raw HTTP response.
  *
  * - Each event is validated against the contract and sent as `event: <type>` + JSON `data`.
- * - A comment line is sent periodically so that proxies (nginx: 60 s by default) keep the
- *   connection open while the model is thinking without emitting anything.
+ * - A comment line is sent periodically, from the opening of the stream, so that proxies (nginx:
+ *   60 s by default, 300 s for this route) keep the connection open while the model makes the
+ *   user wait without emitting anything: busy with another request, loading, or reasoning.
+ *   The heartbeat must stay far below the read timeout of the proxy (web/nginx).
  * - Writes after the client is gone are silently dropped.
  */
 export class SseWriter {

@@ -44,8 +44,11 @@ server {
         proxy_buffering off;
         proxy_cache off;
         gzip off;
-        # Maximum silence between two chunks. The API sends `: ping` comments while waiting
-        # and ends the stream itself after LLM_TIMEOUT_MS without tokens.
+        # Maximum silence between two writes of the API, not a limit on the answer. The API
+        # writes a `: ping` comment every 15 s (SSE_HEARTBEAT_MS) from the moment the stream
+        # opens, so even a model that makes the user wait for minutes (LLM_FIRST_TOKEN_TIMEOUT_MS,
+        # 300 s at most) never leaves the link quiet for longer than that. Keep this far above
+        # the heartbeat; the API ends a stalled generation itself, with an error event.
         proxy_read_timeout 300s;
         proxy_send_timeout 300s;
     }

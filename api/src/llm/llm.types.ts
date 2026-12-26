@@ -41,6 +41,9 @@ export interface LlmProvider {
   /**
    * Optional: yields the answer token by token. The generator's return value is the token
    * usage, for providers that report it once the stream is over.
+   *
+   * An empty string is not text: it says the model is alive but has nothing to show yet (it is
+   * reasoning). `LlmService` uses it to re-arm its timeout and does not pass it on.
    */
   chatStream?(
     messages: LlmMessage[],
