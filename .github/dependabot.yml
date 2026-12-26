@@ -16,6 +16,18 @@ updates:
     labels: [chore, api]
     commit-message:
       prefix: 'chore(api)'
+    # Majors are planned by hand (issue "Plan major upgrades"): TypeScript 7 is not supported by
+    # typescript-eslint and the Nest CLI yet, Prisma 8 needs its own pull request, and the types
+    # of Node must follow the runtime (Node 24), not run ahead of it. Minors and patches stay.
+    ignore:
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      - dependency-name: prisma
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@prisma/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     groups:
       api-npm:
         update-types: [minor, patch]
@@ -28,6 +40,12 @@ updates:
     labels: [chore, web]
     commit-message:
       prefix: 'chore(web)'
+    # Same rules as for /api, minus Prisma, which the web client does not use.
+    ignore:
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     groups:
       web-npm:
         update-types: [minor, patch]
@@ -67,6 +85,11 @@ updates:
     labels: [chore, infra]
     commit-message:
       prefix: 'chore(docker)'
+    # A major version of PostgreSQL cannot read the data of the previous one: it needs a migration
+    # of the volume (pg_upgrade or dump and restore), planned in the issue "Plan major upgrades".
+    ignore:
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']
     groups:
       compose-images:
         update-types: [minor, patch]
