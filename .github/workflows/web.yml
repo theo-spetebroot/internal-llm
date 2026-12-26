@@ -1,8 +1,8 @@
 name: Web
 
 on:
+  # Any base branch, not only main: a pull request stacked on another one is checked too.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
