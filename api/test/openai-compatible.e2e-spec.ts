@@ -66,6 +66,11 @@ describe('OpenAI-compatible provider (e2e)', () => {
     conversationId = (created.body as { id: string }).id;
   });
 
+  /** The call is recorded once the answer has ended, a moment after the stream closes. */
+  async function recordedCall() {
+    return vi.waitFor(async () => prisma.llmCall.findFirstOrThrow());
+  }
+
   async function send(content: string) {
     const response = await request(http)
       .post(`/api/conversations/${conversationId}/messages`)
@@ -263,7 +268,7 @@ describe('OpenAI-compatible provider (e2e)', () => {
             .map((event) => event.content)
             .join(''),
         ).toBe('Bonjour !');
-        const call = await prisma.llmCall.findFirstOrThrow();
+        const call = await recordedCall();
         expect(call.timeToFirstTokenMs).toBeGreaterThanOrEqual(550);
         expect(call.outcome).toBe('COMPLETED');
       });
@@ -316,7 +321,7 @@ describe('OpenAI-compatible provider (e2e)', () => {
           code: 'LLM_TIMEOUT',
           assistantMessage: null,
         });
-        const call = await prisma.llmCall.findFirstOrThrow();
+        const call = await recordedCall();
         expect(call.durationMs).toBeGreaterThanOrEqual(350);
       });
     });
