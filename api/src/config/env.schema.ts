@@ -43,6 +43,15 @@ export const envSchema = z.object({
   LOGIN_RATE_LIMIT_IP_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
   LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
 
+  /**
+   * Limit on the messages one user can send (POST /api/conversations/:id/messages), each of
+   * them starting an LLM generation. Per user, not per address, over a sliding window. Past
+   * the limit the route answers 429 with a Retry-After header, before any stream starts. The
+   * state is in memory (one API instance). The upper bounds only catch typos.
+   */
+  MESSAGE_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
+  MESSAGE_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
+
   /** Which `LlmProvider` implementation answers (see llm/llm-provider.registry.ts). */
   LLM_PROVIDER: z.enum(LLM_PROVIDER_NAMES).default('mock'),
   /** Stream tokens when the provider supports it; otherwise wait for the full answer. */
