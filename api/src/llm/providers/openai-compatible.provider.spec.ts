@@ -2,12 +2,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import {
   completion,
+  deltaEvent,
   errorBody,
   FakeLlmServer,
+  finishEvent,
+  openStream,
   replyJson,
+  SSE_DONE,
+  sseEvent,
+  streamedAnswer,
+  usageEvent,
+  writeInPieces,
 } from '../../../test/helpers/fake-llm-server.js';
 import { isNetworkError, LlmError } from '../llm.errors.js';
-import type { LlmMessage } from '../llm.types.js';
+import type { LlmMessage, LlmUsage } from '../llm.types.js';
 import { OpenAiCompatibleProvider, type ReasoningEffort } from './openai-compatible.provider.js';
 
 const MESSAGES: LlmMessage[] = [
@@ -244,6 +252,288 @@ describe('OpenAiCompatibleProvider.chat', () => {
       await failure(chat(createProvider(), controller.signal));
 
       expect(server.requests).toHaveLength(0);
+    });
+  });
+});
+
+/** What a streamed call gave: the pieces of text, and the usage it returned. */
+interface Streamed {
+  pieces: string[];
+  usage: LlmUsage | undefined;
+}
+
+async function stream(
+  provider = createProvider(),
+  signal = new AbortController().signal,
+): Promise<Streamed> {
+  const iterator = provider.chatStream(MESSAGES, { signal });
+  const pieces: string[] = [];
+  for (;;) {
+    const result = await iterator.next();
+    if (result.done) return { pieces, usage: result.value };
+    pieces.push(result.value);
+  }
+}
+
+/** Replies with the given SSE text, written in one go. */
+function replyStream(text: string): void {
+  server.handler = (_request, response) => {
+    openStream(response);
+    response.end(text);
+  };
+}
+
+describe('OpenAiCompatibleProvider.chatStream', () => {
+  beforeAll(async () => {
+    await server.start();
+  });
+
+  afterAll(async () => {
+    await server.stop();
+  });
+
+  beforeEach(() => {
+    server.reset();
+  });
+
+  describe('the request', () => {
+    it('asks for a stream with the usage, and for no reasoning by default', async () => {
+      replyStream(streamedAnswer(['Hello']));
+
+      await stream(createProvider({ reasoningEffort: 'none', apiKey: 'secret-key' }));
+
+      const [request] = server.requests;
+      expect(request?.url).toBe('/v1/chat/completions');
+      expect(request?.headers.authorization).toBe('Bearer secret-key');
+      expect(request?.body).toEqual({
+        model: 'qwen3.5:9b',
+        messages: MESSAGES,
+        stream: true,
+        stream_options: { include_usage: true },
+        reasoning_effort: 'none',
+      });
+    });
+  });
+
+  describe('the answer', () => {
+    it('yields the pieces of text in order and returns the usage of the last chunk', async () => {
+      replyStream(streamedAnswer(['Bon', 'jour', ' !'], { prompt: 19, completion: 12 }));
+
+      expect(await stream()).toEqual({
+        pieces: ['Bon', 'jour', ' !'],
+        usage: { promptTokens: 19, completionTokens: 12 },
+      });
+    });
+
+    it('returns no usage when the server sends none', async () => {
+      replyStream(streamedAnswer(['Hello'], null));
+
+      expect(await stream()).toEqual({ pieces: ['Hello'], usage: undefined });
+    });
+
+    it('ignores a usage that has no token counts', async () => {
+      replyStream(
+        deltaEvent('Hello') +
+          finishEvent() +
+          sseEvent({ choices: [], usage: { total_tokens: 3 } }) +
+          SSE_DONE,
+      );
+
+      expect((await stream()).usage).toBeUndefined();
+    });
+
+    it('skips the chunks without text: the role, the end, a reasoning', async () => {
+      replyStream(
+        sseEvent({ choices: [{ delta: { role: 'assistant', content: '' } }] }) +
+          sseEvent({ choices: [{ delta: { reasoning: 'Let me think…' } }] }) +
+          deltaEvent('Hello') +
+          sseEvent({ choices: [{ delta: { content: null } }] }) +
+          finishEvent() +
+          usageEvent(5, 1) +
+          SSE_DONE,
+      );
+
+      expect((await stream()).pieces).toEqual(['Hello']);
+    });
+
+    it.each([1, 2, 3, 7, 64])(
+      'gives the same answer when the server writes it in pieces of %i bytes',
+      async (size) => {
+        const text = streamedAnswer(['Bonjour', ', voilà un été ', '\u{1f600} !'], {
+          prompt: 7,
+          completion: 3,
+        });
+        server.handler = async (_request, response) => {
+          openStream(response);
+          await writeInPieces(response, text, size);
+          response.end();
+        };
+
+        expect(await stream()).toEqual({
+          pieces: ['Bonjour', ', voilà un été ', '\u{1f600} !'],
+          usage: { promptTokens: 7, completionTokens: 3 },
+        });
+      },
+    );
+
+    it('yields the text before the end of the stream, not all at the end', async () => {
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.handler = async (_request, response) => {
+        openStream(response);
+        response.write(deltaEvent('first'));
+        await released;
+        response.end(finishEvent() + SSE_DONE);
+      };
+
+      const iterator = createProvider().chatStream(MESSAGES, {
+        signal: new AbortController().signal,
+      });
+      const first = await iterator.next();
+      release();
+
+      expect(first).toEqual({ done: false, value: 'first' });
+      expect((await iterator.next()).done).toBe(true);
+    });
+  });
+
+  describe('failures', () => {
+    it('fails with LLM_ERROR on an error status, before any text', async () => {
+      server.handler = (_request, response) => {
+        replyJson(response, 404, errorBody("model 'nope' not found", 'not_found_error'));
+      };
+
+      const error = await failure(stream());
+
+      expect(error).toBeInstanceOf(LlmError);
+      expect((error as LlmError).code).toBe('LLM_ERROR');
+      expect((error as LlmError).message).toContain('404');
+    });
+
+    it('fails when the stream stops before [DONE], after the text it did send', async () => {
+      replyStream(deltaEvent('Bon') + deltaEvent('jour'));
+      const iterator = createProvider().chatStream(MESSAGES, {
+        signal: new AbortController().signal,
+      });
+
+      expect(await iterator.next()).toEqual({ done: false, value: 'Bon' });
+      expect(await iterator.next()).toEqual({ done: false, value: 'jour' });
+      const error = await failure(iterator.next());
+
+      expect(error).toBeInstanceOf(LlmError);
+      expect((error as LlmError).code).toBe('LLM_ERROR');
+      expect((error as LlmError).message).toContain('before the end');
+    });
+
+    it('fails when the connection breaks in the middle of the answer', async () => {
+      server.handler = async (_request, response) => {
+        openStream(response);
+        response.write(deltaEvent('Bon'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        response.destroy();
+      };
+
+      const error = await failure(stream());
+
+      expect(isNetworkError(error)).toBe(true);
+    });
+
+    it('fails on a chunk that is not JSON', async () => {
+      replyStream(deltaEvent('Bon') + 'data: {"choices": [\n\n' + SSE_DONE);
+
+      const error = await failure(stream());
+
+      expect((error as LlmError).code).toBe('LLM_ERROR');
+      expect((error as LlmError).message).toContain('not valid JSON');
+    });
+
+    it('fails on a chunk of an unknown shape', async () => {
+      replyStream(sseEvent({ choices: 'nope' }) + SSE_DONE);
+
+      const error = await failure(stream());
+
+      expect((error as LlmError).code).toBe('LLM_ERROR');
+      expect((error as LlmError).message).toContain('unknown shape');
+    });
+
+    it('fails on an error the server sends as a chunk', async () => {
+      replyStream(deltaEvent('Bon') + sseEvent(errorBody('the runner crashed')));
+
+      const error = await failure(stream());
+
+      expect((error as LlmError).code).toBe('LLM_ERROR');
+      expect((error as LlmError).message).toContain('the runner crashed');
+    });
+
+    it.each([
+      ['no text at all', finishEvent() + usageEvent(5, 0) + SSE_DONE],
+      ['nothing but [DONE]', SSE_DONE],
+      ['an empty body', ''],
+    ])('fails on an answer with %s', async (_label, text) => {
+      replyStream(text);
+
+      const error = await failure(stream());
+
+      expect((error as LlmError).code).toBe('LLM_ERROR');
+    });
+  });
+
+  describe('cancellation', () => {
+    /** Streams one piece, then stays silent until the client leaves. */
+    function stallAfterFirstPiece(): void {
+      server.handler = (_request, response) => {
+        openStream(response);
+        response.write(deltaEvent('first'));
+      };
+    }
+
+    it('closes the connection to the server when the signal aborts mid-answer', async () => {
+      stallAfterFirstPiece();
+      const controller = new AbortController();
+      const iterator = createProvider().chatStream(MESSAGES, { signal: controller.signal });
+      expect(await iterator.next()).toEqual({ done: false, value: 'first' });
+
+      const pending = failure(iterator.next());
+      controller.abort(new Error('cancelled'));
+
+      expect(await pending).toBeInstanceOf(Error);
+      await vi.waitFor(() => {
+        expect(server.aborted).toBe(1);
+      });
+    });
+
+    it('closes the connection to the server when the reader stops early', async () => {
+      stallAfterFirstPiece();
+      const iterator = createProvider().chatStream(MESSAGES, {
+        signal: new AbortController().signal,
+      });
+      expect(await iterator.next()).toEqual({ done: false, value: 'first' });
+
+      await iterator.return(undefined);
+
+      await vi.waitFor(() => {
+        expect(server.aborted).toBe(1);
+      });
+    });
+
+    it('closes the connection when the signal aborts before the first byte', async () => {
+      server.handler = () => {
+        // Never answers.
+      };
+      const controller = new AbortController();
+      const call = failure(stream(createProvider(), controller.signal));
+      await vi.waitFor(() => {
+        expect(server.requests).toHaveLength(1);
+      });
+
+      controller.abort(new Error('cancelled'));
+
+      expect(await call).toBeInstanceOf(Error);
+      await vi.waitFor(() => {
+        expect(server.aborted).toBe(1);
+      });
     });
   });
 });

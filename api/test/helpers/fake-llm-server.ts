@@ -203,8 +203,9 @@ export function openStream(response: ServerResponse): void {
 }
 
 /**
- * Writes `text` in network writes of `size` bytes, a moment apart so that the client really
- * gets them as separate reads, whatever the text looks like.
+ * Writes `text` in network writes of `size` bytes, one turn of the event loop apart so that
+ * the client gets them, as often as the network allows, as separate reads. (The exact cuts are
+ * tested without a network, in server-sent-events.spec.ts.)
  */
 export async function writeInPieces(
   response: ServerResponse,
@@ -215,6 +216,6 @@ export async function writeInPieces(
   for (let start = 0; start < bytes.length; start += size) {
     if (response.destroyed) return;
     response.write(bytes.subarray(start, start + size));
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await new Promise((resolve) => setImmediate(resolve));
   }
 }
