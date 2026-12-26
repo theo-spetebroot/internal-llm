@@ -4,7 +4,7 @@
 #   docker build --target migrate -t internal-llm-migrate .   applies the database migrations
 #   docker build -t internal-llm-api .                        runs the API
 # Same Node major as .nvmrc; exact tag so that builds are reproducible.
-ARG NODE_IMAGE=node:24.22.3-trixie-slim
+ARG NODE_IMAGE=node:24.24.0-trixie-slim
 
 # --- Dependencies (dev included: the build needs the Nest CLI and TypeScript) ---------------
 FROM ${NODE_IMAGE} AS deps
