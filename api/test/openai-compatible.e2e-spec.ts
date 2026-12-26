@@ -100,6 +100,24 @@ describe('OpenAI-compatible provider (e2e)', () => {
     expect(messages.map(({ content }) => content)).toEqual(['first', 'Hello', 'second']);
   });
 
+  it('keeps the reasoning of the model out of the answer and of the history', async () => {
+    llmServer.handler = (_request, response) => {
+      replyJson(
+        response,
+        200,
+        completion('Bonjour !', undefined, { reasoning: 'The user greets me, so I greet back.' }),
+      );
+    };
+
+    const events = await send('Dis bonjour');
+    await send('Merci');
+
+    expect(JSON.stringify(events)).not.toContain('greets me');
+    const stored = await prisma.message.findMany();
+    expect(JSON.stringify(stored)).not.toContain('greets me');
+    expect(JSON.stringify(llmServer.lastBody)).not.toContain('greets me');
+  });
+
   it('records the call with the provider name', async () => {
     await send('Dis bonjour');
 

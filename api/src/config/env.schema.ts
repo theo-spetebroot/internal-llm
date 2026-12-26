@@ -2,10 +2,6 @@ import { z } from 'zod';
 
 import { LLM_PROVIDER_NAMES } from '../llm/llm-provider.registry.js';
 
-/**
- * Single source of truth for the API configuration.
- * The app refuses to start when a variable is missing or malformed.
- */
 /** A variable that is set but empty (`LLM_API_KEY=` in a `.env` file) counts as not set. */
 const optionalText = z
   .string()
@@ -13,6 +9,10 @@ const optionalText = z
   .optional()
   .transform((value) => (value === '' ? undefined : value));
 
+/**
+ * Single source of truth for the API configuration.
+ * The app refuses to start when a variable is missing or malformed.
+ */
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -73,6 +73,15 @@ export const envSchema = z
     LLM_MODEL: optionalText,
     /** Sent as a bearer token when set. Many servers (Ollama) need none. */
     LLM_API_KEY: optionalText,
+    /**
+     * `reasoning_effort` sent to the model server. Reasoning models (Qwen…) think for thousands
+     * of tokens by default, which is slow and costly: `none` switches it off. Empty leaves the
+     * parameter out, for a server that rejects it. The reasoning is never kept nor shown.
+     */
+    LLM_REASONING_EFFORT: z
+      .enum(['none', 'low', 'medium', 'high', ''])
+      .default('none')
+      .transform((value) => (value === '' ? undefined : value)),
     /** Stream tokens when the provider supports it; otherwise wait for the full answer. */
     LLM_STREAM: z.stringbool().default(true),
     /** Full-call timeout (non-streaming) or max silence between tokens (streaming). */

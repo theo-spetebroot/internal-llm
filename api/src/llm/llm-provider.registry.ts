@@ -27,6 +27,7 @@ export const llmProviderFactories: Record<LlmProviderName, LlmProviderFactory> =
       baseUrl: required(config.get('LLM_BASE_URL', { infer: true }), 'LLM_BASE_URL'),
       model: required(config.get('LLM_MODEL', { infer: true }), 'LLM_MODEL'),
       apiKey: config.get('LLM_API_KEY', { infer: true }),
+      reasoningEffort: config.get('LLM_REASONING_EFFORT', { infer: true }),
     }),
 };
 

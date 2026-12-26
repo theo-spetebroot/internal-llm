@@ -171,6 +171,23 @@ describe('openai-compatible provider settings', () => {
     );
   });
 
+  it.each([
+    [undefined, 'none'],
+    ['none', 'none'],
+    ['high', 'high'],
+    ['', undefined],
+  ])('reads LLM_REASONING_EFFORT=%s as %s', (value, expected) => {
+    const env = value === undefined ? complete : { ...complete, LLM_REASONING_EFFORT: value };
+
+    expect(envSchema.safeParse(env).data?.LLM_REASONING_EFFORT).toBe(expected);
+  });
+
+  it('refuses an unknown reasoning effort', () => {
+    expect(envSchema.safeParse({ ...complete, LLM_REASONING_EFFORT: 'extreme' }).success).toBe(
+      false,
+    );
+  });
+
   it('still refuses an unknown provider', () => {
     expect(envSchema.safeParse({ ...minimal, LLM_PROVIDER: 'nope' }).success).toBe(false);
   });
