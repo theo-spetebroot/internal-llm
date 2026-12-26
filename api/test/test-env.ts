@@ -37,6 +37,9 @@ export const TEST_ENV = {
   // Every test logs in from the same address: keep the per-address limit out of the way. The
   // rate limit tests build their own limiter with small limits.
   LOGIN_RATE_LIMIT_IP_MAX: '10000',
+  // Tests send many messages as the same few users: keep the message limit out of the way. The
+  // rate limit tests build their own limiter with small limits.
+  MESSAGE_RATE_LIMIT_MAX: '10000',
   // Small limit so that validation tests stay cheap.
   MAX_MESSAGE_LENGTH: '100',
 } as const;

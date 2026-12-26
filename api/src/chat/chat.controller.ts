@@ -1,4 +1,14 @@
-import { Body, ConflictException, Controller, Logger, Param, Post, Res } from '@nestjs/common';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  HttpException,
+  HttpStatus,
+  Logger,
+  Param,
+  Post,
+  Res,
+} from '@nestjs/common';
 import {
   ApiBody,
   ApiCookieAuth,
@@ -23,6 +33,7 @@ import {
 } from './chat.schemas.js';
 import { ChatService } from './chat.service.js';
 import { ConversationLocks } from './conversation-locks.js';
+import { MessageRateLimiter } from './message-rate-limiter.js';
 import { SendMessagePipe } from './send-message.pipe.js';
 import { SseWriter } from './sse-writer.js';
 
@@ -37,6 +48,7 @@ export class ChatController {
     private readonly conversations: ConversationsService,
     private readonly chat: ChatService,
     private readonly locks: ConversationLocks,
+    private readonly messageRateLimiter: MessageRateLimiter,
   ) {}
 
   @Post()
@@ -52,16 +64,31 @@ export class ChatController {
   @ZodResponse({ status: 400, description: 'Empty or too long message' })
   @ZodResponse({ status: 404, description: 'No such conversation for this user' })
   @ZodResponse({ status: 409, description: 'An answer is already being generated' })
+  @ZodResponse({
+    status: 429,
+    description:
+      'Too many messages from this user; the Retry-After header gives the number of seconds ' +
+      'to wait. Nothing is saved and no generation starts.',
+  })
   async send(
     @CurrentUser() user: UserDto,
     @Param('id') conversationId: string,
     @Body(SendMessagePipe) input: SendMessageInput,
     @Res() response: Response,
   ): Promise<void> {
-    // Before the stream opens, failures are regular JSON errors (404, 409).
+    // Before the stream opens, failures are regular JSON errors (404, 409, 429).
     await this.conversations.findOwned(user.id, conversationId);
     if (!this.locks.tryAcquire(conversationId)) {
       throw new ConflictException('An answer is already being generated for this conversation');
+    }
+    // Only a message that would start a generation takes a slot: not one for a conversation
+    // that is not the user's (404) or that is already answering (409).
+    const limit = this.messageRateLimiter.tryAcquire(user.id);
+    if (!limit.allowed) {
+      this.locks.release(conversationId);
+      this.logger.warn(`Message rate limit reached for user ${user.id}`);
+      response.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      throw new HttpException('Too many messages', HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const sse = new SseWriter(response);
