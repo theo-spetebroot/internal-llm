@@ -8,6 +8,7 @@ import type {
   LlmRequestOptions,
   LlmUsage,
 } from '../llm.types.js';
+import { readServerSentEvents } from './server-sent-events.js';
 
 export interface OpenAiCompatibleOptions {
   /** Base URL of the API, `/v1` included, for example `http://localhost:11434/v1`. */
@@ -35,8 +36,24 @@ const usageSchema = z.object({
  */
 const completionSchema = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })).min(1),
-  usage: usageSchema.nullish(),
+  usage: usageSchema.nullish().catch(undefined),
 });
+
+/**
+ * A chunk of a streamed reply. The first ones carry the text in `delta.content` (and, for a
+ * reasoning model that thinks, `delta.reasoning`, which is ignored). With `include_usage`, the
+ * last one has no choice at all and the usage. An error can also come as a chunk.
+ */
+const streamChunkSchema = z.object({
+  choices: z
+    .array(z.object({ delta: z.object({ content: z.string().nullish() }).optional() }))
+    .default([]),
+  usage: usageSchema.nullish().catch(undefined),
+  error: z.unknown().optional(),
+});
+
+/** What ends a streamed reply, after the last chunk. */
+const STREAM_END = '[DONE]';
 
 export function toLlmUsage(usage: z.infer<typeof usageSchema>): LlmUsage {
   return { promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens };
@@ -79,12 +96,52 @@ export class OpenAiCompatibleProvider implements LlmProvider {
     return { text, usage: parsed.data.usage ? toLlmUsage(parsed.data.usage) : undefined };
   }
 
+  /**
+   * Streams the answer: yields the text of each chunk as it arrives and returns the usage from
+   * the last chunk, if the server sent one. A stream that stops before `[DONE]` (the server
+   * died, the proxy cut it) is an error, not a shorter answer.
+   */
+  async *chatStream(
+    messages: LlmMessage[],
+    { signal }: LlmRequestOptions,
+  ): AsyncGenerator<string, LlmUsage | undefined> {
+    const response = await this.post(this.requestBody(messages, true), signal);
+    if (response.body === null) {
+      throw new LlmError('LLM_ERROR', 'The model server sent no body for a streamed answer');
+    }
+
+    let usage: LlmUsage | undefined;
+    let answered = false;
+    let ended = false;
+    for await (const data of readServerSentEvents(response.body)) {
+      if (data === STREAM_END) {
+        ended = true;
+        break;
+      }
+      const chunk = parseStreamChunk(data);
+      const text = chunk.choices[0]?.delta?.content;
+      if (text !== undefined && text !== null && text !== '') {
+        answered = true;
+        yield text;
+      }
+      if (chunk.usage) usage = toLlmUsage(chunk.usage);
+    }
+
+    if (!ended) {
+      throw new LlmError('LLM_ERROR', 'The model server closed the stream before the end');
+    }
+    if (!answered) throw new LlmError('LLM_ERROR', 'The model returned an empty answer');
+    return usage;
+  }
+
   /** The body of a request; `stream` tells whether the answer is wanted as server-sent events. */
   protected requestBody(messages: LlmMessage[], stream: boolean): Record<string, unknown> {
     return {
       model: this.options.model,
       messages,
       stream,
+      // Without it the server sends no usage when streaming.
+      ...(stream ? { stream_options: { include_usage: true } } : {}),
       ...(this.options.reasoningEffort === undefined
         ? {}
         : { reasoning_effort: this.options.reasoningEffort }),
@@ -117,4 +174,26 @@ export class OpenAiCompatibleProvider implements LlmProvider {
       `The model server answered ${String(response.status)}${detail === '' ? '' : `: ${detail}`}`,
     );
   }
+}
+
+function parseStreamChunk(data: string): z.infer<typeof streamChunkSchema> {
+  let json: unknown;
+  try {
+    json = JSON.parse(data);
+  } catch (error) {
+    throw new LlmError('LLM_ERROR', 'The model server sent a chunk that is not valid JSON', {
+      cause: error,
+    });
+  }
+  const parsed = streamChunkSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new LlmError('LLM_ERROR', 'The model server sent a chunk of an unknown shape', {
+      cause: parsed.error,
+    });
+  }
+  if (parsed.data.error !== undefined && parsed.data.error !== null) {
+    const detail = JSON.stringify(parsed.data.error).slice(0, MAX_ERROR_DETAIL);
+    throw new LlmError('LLM_ERROR', `The model server reported an error: ${detail}`);
+  }
+  return parsed.data;
 }

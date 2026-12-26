@@ -378,10 +378,14 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
   and 47 s, against 0.45 s with `reasoning_effort: "none"`, which is what the API sends unless
   `LLM_REASONING_EFFORT` says otherwise. Whatever the setting, the reasoning the server returns is
   ignored: it is not stored, not sent back in the history and not shown.
-- Answers are not streamed yet with this provider (the whole answer arrives at once), whatever
-  `LLM_STREAM` says.
-- The token usage the server reports is stored as is (`tokensEstimated = false`); without it the
-  figures are estimated.
+- With `LLM_STREAM=true` (the default) the answer is streamed: the text is relayed as the server
+  produces it. With `false` the API waits for the whole answer.
+- The token usage the server reports is stored as is (`tokensEstimated = false`): when streaming
+  it comes in the last chunk, which the API asks for with `stream_options.include_usage`. A server
+  that sends none gets estimated figures (`tokensEstimated = true`).
+- A stream that stops before the server's `[DONE]` marker (a dead server, a closed tunnel) is an
+  error, not a shorter answer: the part received is kept in the conversation, marked as
+  interrupted.
 
 ## Local development
 

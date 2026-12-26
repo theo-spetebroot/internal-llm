@@ -1,17 +1,28 @@
 import type { Server } from 'node:http';
 
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { LLM_OPTIONS, LLM_PROVIDER, type LlmOptions } from '../src/llm/llm.service.js';
 import { OpenAiCompatibleProvider } from '../src/llm/providers/openai-compatible.provider.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestUser, loginAs } from './helpers/auth.js';
-import { completion, errorBody, FakeLlmServer, replyJson } from './helpers/fake-llm-server.js';
+import {
+  completion,
+  errorBody,
+  FakeLlmServer,
+  openStream,
+  replyJson,
+  streamedAnswer,
+  deltaEvent,
+  writeInPieces,
+} from './helpers/fake-llm-server.js';
 import { eventsOfType, parseSse } from './helpers/sse.js';
 import { createTestApp, resetDatabase, type TestApp } from './helpers/test-app.js';
 
 const llmServer = new FakeLlmServer();
+/** Shared with the app, so that a test can switch streaming on and off. */
+const llmOptions: LlmOptions = { stream: false, timeoutMs: 5_000 };
 
 describe('OpenAI-compatible provider (e2e)', () => {
   let testApp: TestApp;
@@ -25,9 +36,15 @@ describe('OpenAI-compatible provider (e2e)', () => {
     testApp = await createTestApp((builder) =>
       builder
         .overrideProvider(LLM_PROVIDER)
-        .useValue(new OpenAiCompatibleProvider({ baseUrl: llmServer.baseUrl, model: 'qwen3.5:9b' }))
+        .useValue(
+          new OpenAiCompatibleProvider({
+            baseUrl: llmServer.baseUrl,
+            model: 'qwen3.5:9b',
+            reasoningEffort: 'none',
+          }),
+        )
         .overrideProvider(LLM_OPTIONS)
-        .useValue({ stream: false, timeoutMs: 5_000 } satisfies LlmOptions),
+        .useValue(llmOptions),
     );
     ({ http, prisma } = testApp);
   });
@@ -140,5 +157,91 @@ describe('OpenAI-compatible provider (e2e)', () => {
     });
     expect(await prisma.message.count({ where: { role: 'USER' } })).toBe(1);
     expect(await prisma.message.count({ where: { role: 'ASSISTANT' } })).toBe(0);
+  });
+  describe('streamed', () => {
+    beforeEach(() => {
+      llmOptions.stream = true;
+    });
+
+    afterEach(() => {
+      llmOptions.stream = false;
+    });
+
+    it('relays the pieces as they come and stores the usage of the usage chunk', async () => {
+      llmServer.handler = async (_request, response) => {
+        openStream(response);
+        await writeInPieces(
+          response,
+          streamedAnswer(['Bon', 'jour', ' !'], { prompt: 19, completion: 12 }),
+          13,
+        );
+        response.end();
+      };
+
+      const events = await send('Dis bonjour');
+
+      expect(llmServer.lastBody).toMatchObject({
+        stream: true,
+        stream_options: { include_usage: true },
+        reasoning_effort: 'none',
+      });
+      expect(
+        eventsOfType(events, 'delta')
+          .map((event) => event.content)
+          .join(''),
+      ).toBe('Bonjour !');
+      expect(events.at(-1)?.type).toBe('done');
+      const assistant = await prisma.message.findFirstOrThrow({ where: { role: 'ASSISTANT' } });
+      expect(assistant).toMatchObject({
+        content: 'Bonjour !',
+        promptTokens: 19,
+        completionTokens: 12,
+        tokensEstimated: false,
+        interrupted: false,
+      });
+    });
+
+    it('estimates the usage, and says so, when the stream has no usage chunk', async () => {
+      llmServer.handler = (_request, response) => {
+        openStream(response);
+        response.end(streamedAnswer(['Bonjour', ' !'], null));
+      };
+
+      await send('Dis bonjour');
+
+      const assistant = await prisma.message.findFirstOrThrow({ where: { role: 'ASSISTANT' } });
+      expect(assistant).toMatchObject({ content: 'Bonjour !', tokensEstimated: true });
+    });
+
+    it('keeps the part of the answer received when the stream stops before the end', async () => {
+      llmServer.handler = (_request, response) => {
+        openStream(response);
+        response.end(deltaEvent('Bon') + deltaEvent('jour'));
+      };
+
+      const events = await send('Dis bonjour');
+
+      const error = eventsOfType(events, 'error')[0];
+      expect(error?.code).toBe('LLM_ERROR');
+      expect(error?.assistantMessage).toMatchObject({ content: 'Bonjour', interrupted: true });
+      const assistant = await prisma.message.findFirstOrThrow({ where: { role: 'ASSISTANT' } });
+      expect(assistant).toMatchObject({ content: 'Bonjour', interrupted: true });
+    });
+
+    it('answers LLM_UNAVAILABLE when the connection breaks, and keeps the partial answer', async () => {
+      llmServer.handler = async (_request, response) => {
+        openStream(response);
+        response.write(deltaEvent('Bon'));
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        response.destroy();
+      };
+
+      const events = await send('Dis bonjour');
+
+      expect(eventsOfType(events, 'error')[0]).toMatchObject({
+        code: 'LLM_UNAVAILABLE',
+        assistantMessage: { content: 'Bon', interrupted: true },
+      });
+    });
   });
 });
