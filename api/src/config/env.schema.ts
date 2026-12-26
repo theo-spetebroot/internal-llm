@@ -84,7 +84,14 @@ export const envSchema = z
       .transform((value) => (value === '' ? undefined : value)),
     /** Stream tokens when the provider supports it; otherwise wait for the full answer. */
     LLM_STREAM: z.stringbool().default(true),
-    /** Full-call timeout (non-streaming) or max silence between tokens (streaming). */
+    /**
+     * Maximum wait for the first token (or, without streaming, for the whole answer). The model
+     * server may be busy with another request or loading its model: the first call after a start
+     * took 72 s. The cap is the 300 s that Node's `fetch` waits for the response headers, which
+     * is a hard limit: a longer value could not be honoured.
+     */
+    LLM_FIRST_TOKEN_TIMEOUT_MS: z.coerce.number().int().positive().max(300_000).default(180_000),
+    /** Maximum silence between two chunks once the answer has started (streaming). */
     LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
     /** Maximum length of a user message, in characters. */
     MAX_MESSAGE_LENGTH: z.coerce.number().int().positive().default(32_000),
