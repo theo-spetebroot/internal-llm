@@ -84,6 +84,33 @@ describe('login rate limit variables', () => {
   });
 });
 
+describe('message rate limit settings', () => {
+  const parse = (name: string, value?: string) =>
+    envSchema.safeParse(value === undefined ? minimal : { ...minimal, [name]: value });
+
+  it('default to 20 messages per user within 60 seconds', () => {
+    const { data } = parse('MESSAGE_RATE_LIMIT_MAX');
+    expect(data?.MESSAGE_RATE_LIMIT_MAX).toBe(20);
+    expect(data?.MESSAGE_RATE_LIMIT_WINDOW_SECONDS).toBe(60);
+  });
+
+  it('read numbers, given as strings like any environment variable', () => {
+    expect(parse('MESSAGE_RATE_LIMIT_MAX', '5').data?.MESSAGE_RATE_LIMIT_MAX).toBe(5);
+    expect(
+      parse('MESSAGE_RATE_LIMIT_WINDOW_SECONDS', '120').data?.MESSAGE_RATE_LIMIT_WINDOW_SECONDS,
+    ).toBe(120);
+  });
+
+  it.each(['MESSAGE_RATE_LIMIT_MAX', 'MESSAGE_RATE_LIMIT_WINDOW_SECONDS'])(
+    'refuse an empty, zero, negative, fractional or non-numeric %s',
+    (name) => {
+      for (const value of ['0', '-1', '1.5', 'abc', '']) {
+        expect(parse(name, value).success, `${name}=${JSON.stringify(value)}`).toBe(false);
+      }
+    },
+  );
+});
+
 describe('api/.env.example', () => {
   it('lists exactly the variables of the env schema, plus the test-only ones', () => {
     expect(Object.keys(example).sort()).toEqual(
