@@ -183,7 +183,52 @@ describe('sending a message', () => {
   });
 
   it.each([
-    [409, 'Une réponse est déjà en cours de génération dans cette conversation.'],
+    [
+      { code: 'CONVERSATION_BUSY' },
+      'Une réponse est déjà en cours de génération dans cette conversation.',
+    ],
+    [
+      { code: 'SOMETHING_ELSE' },
+      'Une réponse est déjà en cours de génération dans cette conversation.',
+    ],
+    [{}, 'Une réponse est déjà en cours de génération dans cette conversation.'],
+    [
+      { code: 'USER_BUSY' },
+      'Une réponse est déjà en cours de génération dans une autre de vos conversations.',
+    ],
+  ])('gives the draft back when the API answers 409 with %j', async (body, message) => {
+    const { user, conversation } = await openConversation();
+    server.use(
+      http.post(`/api/conversations/${conversation.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 409, ...body }, { status: 409 }),
+      ),
+    );
+
+    await user.type(composer(), 'Mon message{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(composer()).toHaveValue('Mon message');
+    expect(screen.getAllByRole('article', { name: 'Votre message' })).toHaveLength(1);
+  });
+
+  it('gives the draft back when the 409 has no JSON body at all', async () => {
+    const { user, conversation } = await openConversation();
+    server.use(
+      http.post(
+        `/api/conversations/${conversation.id}/messages`,
+        () => new HttpResponse(null, { status: 409 }),
+      ),
+    );
+
+    await user.type(composer(), 'Mon message{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Une réponse est déjà en cours de génération dans cette conversation.',
+    );
+    expect(composer()).toHaveValue('Mon message');
+  });
+
+  it.each([
     [400, 'Ce message est vide ou trop long.'],
     [500, 'Le serveur a rencontré une erreur.'],
   ])('gives the draft back when the API answers %i', async (status, message) => {

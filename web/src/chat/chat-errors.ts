@@ -15,6 +15,8 @@ export const CHAT_ERROR_MESSAGES: Record<ChatErrorCode, string> = {
 /** The message was refused before anything was saved. */
 export const SEND_FAILURE_MESSAGES: Record<Exclude<SendFailure, 'rate-limited'>, string> = {
   busy: 'Une réponse est déjà en cours de génération dans cette conversation.',
+  'user-busy':
+    'Une réponse est déjà en cours de génération dans une autre de vos conversations. Attendez qu’elle se termine, ou arrêtez-la. Votre message n’a pas été envoyé.',
   invalid: 'Ce message est vide ou trop long.',
   'not-found': 'Cette conversation n’existe plus.',
   unreachable: 'Le serveur est injoignable. Votre message n’a pas été envoyé.',

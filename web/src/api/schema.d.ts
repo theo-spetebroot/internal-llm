@@ -646,7 +646,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description An answer is already being generated */
+            /** @description An answer is already being generated, in this conversation (`code`: `CONVERSATION_BUSY`) or in another conversation of the same user (`USER_BUSY`: the model server answers one request at a time). Nothing is saved and no generation starts. */
             409: {
                 headers: {
                     [name: string]: unknown;
