@@ -87,7 +87,14 @@ describe('the period selector', () => {
 
     await router.navigate(-1);
 
-    expect(await screen.findByRole('radio', { name: '30 jours' })).toBeChecked();
+    // The radio is there before the navigation (it is just not checked): finding it proves
+    // nothing, and the page re-renders a moment after the router state changes. So it is the
+    // check itself that has to be waited for, not only the element.
+    expect(router.state.location.search).toBe('');
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: '30 jours' })).toBeChecked();
+    });
+    expect(screen.getByRole('radio', { name: '7 jours' })).not.toBeChecked();
   });
 
   it('is reachable with the keyboard', async () => {

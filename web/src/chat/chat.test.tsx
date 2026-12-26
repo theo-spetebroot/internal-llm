@@ -175,6 +175,82 @@ describe('sending a message', () => {
     expect(screen.getAllByRole('article', { name: 'Votre message' })).toHaveLength(1);
   });
 
+  describe('when the API answers 429 because too many messages were sent', () => {
+    /** The refusal of the API, with the given `Retry-After` header (none when `undefined`). */
+    function refuseWith(conversationId: string, retryAfter?: string) {
+      server.use(
+        http.post(`/api/conversations/${conversationId}/messages`, () =>
+          HttpResponse.json(
+            { statusCode: 429, message: 'Too many messages' },
+            { status: 429, headers: retryAfter === undefined ? {} : { 'Retry-After': retryAfter } },
+          ),
+        ),
+      );
+    }
+
+    it.each([
+      ['45', '45 secondes'],
+      ['1', '1 seconde'],
+      ['90', '1 min 30 s'],
+    ])(
+      'tells how long to wait, and gives the draft back (Retry-After: %s)',
+      async (header, wait) => {
+        const { user, conversation } = await openConversation();
+        refuseWith(conversation.id, header);
+
+        await user.type(composer(), 'Mon message{Enter}');
+
+        const alert = await screen.findByRole('alert');
+        expect(alert).toHaveTextContent(`Vous envoyez trop de messages. Réessayez dans ${wait}.`);
+        expect(alert).toHaveTextContent('Votre message n’a pas été envoyé.');
+        expect(composer()).toHaveValue('Mon message');
+        expect(screen.getAllByRole('article', { name: 'Votre message' })).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ['is missing', undefined],
+      ['is not a number of seconds', 'Wed, 21 Oct 2026 07:28:00 GMT'],
+      ['is zero', '0'],
+    ])('falls back to a message without a duration when Retry-After %s', async (_label, header) => {
+      const { user, conversation } = await openConversation();
+      refuseWith(conversation.id, header);
+
+      await user.type(composer(), 'Mon message{Enter}');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Vous envoyez trop de messages. Réessayez dans un instant.',
+      );
+      expect(composer()).toHaveValue('Mon message');
+    });
+
+    it('lets the user send the same message once the limit is lifted', async () => {
+      const { user, conversation } = await openConversation();
+      refuseWith(conversation.id, '30');
+      await user.type(composer(), 'Mon message{Enter}');
+      await screen.findByRole('alert');
+
+      server.resetHandlers();
+      backend.chat = { answer: 'Réponse enfin.' };
+      await user.click(screen.getByRole('button', { name: 'Envoyer' }));
+
+      // The answer is saved once it shows its time instead of "En train d'écrire…".
+      await waitFor(() => {
+        expect(screen.getAllByRole('article', { name: 'Réponse du modèle' })[1]).toHaveTextContent(
+          /Réponse · \d{2}:\d{2}/,
+        );
+      });
+      const answers = screen.getAllByRole('article', { name: 'Réponse du modèle' });
+      expect(answers).toHaveLength(2);
+      expect(answers[1]).toHaveTextContent('Réponse enfin.');
+      const messages = screen.getAllByRole('article', { name: 'Votre message' });
+      expect(messages).toHaveLength(2);
+      expect(messages[1]).toHaveTextContent('Mon message');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(composer()).toHaveValue('');
+    });
+  });
+
   it('gives the draft back when the server is unreachable', async () => {
     const { user, conversation } = await openConversation();
     server.use(
