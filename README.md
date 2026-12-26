@@ -241,6 +241,28 @@ per client address, over a sliding window:
   instances), and a restart forgets everything. A multi-instance deployment needs a shared
   store, such as Redis or PostgreSQL, behind the same limiter.
 
+### Message rate limit
+
+Each message starts an LLM generation, so `POST /api/conversations/:id/messages` limits how many
+a user can send, over a sliding window:
+
+| Variable                            | Default | Meaning                             |
+| ----------------------------------- | ------- | ----------------------------------- |
+| `MESSAGE_RATE_LIMIT_MAX`            | 20      | Messages per user within the window |
+| `MESSAGE_RATE_LIMIT_WINDOW_SECONDS` | 60      | Length of the window                |
+
+- The limit is per user, not per address: users sharing an address never use each other's quota,
+  and one user's limit never blocks another.
+- Past the limit the route answers `429` with a `Retry-After` header (seconds) before the stream
+  opens, like any other refusal: nothing is saved and no generation starts.
+- Only a message that would start a generation takes a slot. A message for a conversation that is
+  not the user's (`404`), for a conversation already answering (`409`) or malformed (`400`) does
+  not, and neither does a refused one, so insisting never extends the wait.
+- The web client shows the wait ("Réessayez dans 45 secondes") and gives the message back to the
+  composer. The figure is the wait at the time of the refusal and does not count down.
+- Same limit as the login one: the counters live in the memory of the API process, so with several
+  instances each one would count on its own (see "Login rate limit").
+
 ### Client address behind the reverse proxy
 
 Behind Nginx the API only sees Nginx's address, which would make every client look the same.
