@@ -1,5 +1,5 @@
 import { CircleAlert } from 'lucide-react';
-import { useId, useState, type SubmitEvent } from 'react';
+import { useId, useState, type ReactNode, type SubmitEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { z } from 'zod';
 
@@ -8,8 +8,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+import { RateLimitCountdown } from './RateLimitCountdown';
 import { safeRedirect } from './safe-redirect';
-import { InvalidCredentialsError, loginFormSchema, useLogin, useSession } from './session';
+import {
+  InvalidCredentialsError,
+  TooManyAttemptsError,
+  loginFormSchema,
+  useLogin,
+  useSession,
+} from './session';
 
 interface FieldErrors {
   email?: string | undefined;
@@ -30,6 +37,7 @@ export function LoginPage() {
 
   const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (waitSeconds !== undefined) return;
     const form = new FormData(event.currentTarget);
     const parsed = loginFormSchema.safeParse({
       email: form.get('email'),
@@ -48,9 +56,20 @@ export function LoginPage() {
     });
   };
 
-  let formError: string | undefined;
+  // The server stays the source of truth: the button is only held back while a wait is known.
+  const waitSeconds =
+    login.error instanceof TooManyAttemptsError ? login.error.retryAfterSeconds : undefined;
+
+  let formError: ReactNode;
   if (login.error instanceof InvalidCredentialsError) {
     formError = 'Adresse e-mail ou mot de passe incorrect.';
+  } else if (login.error instanceof TooManyAttemptsError) {
+    formError =
+      waitSeconds === undefined ? (
+        'Trop de tentatives de connexion. Réessayez dans un instant.'
+      ) : (
+        <RateLimitCountdown retryAfterSeconds={waitSeconds} onElapsed={login.reset} />
+      );
   } else if (login.error) {
     formError = 'Connexion impossible : le serveur ne répond pas. Réessayez dans un instant.';
   }
@@ -134,7 +153,12 @@ export function LoginPage() {
             )}
           </div>
 
-          <Button type="submit" size="lg" className="mt-1" disabled={login.isPending}>
+          <Button
+            type="submit"
+            size="lg"
+            className="mt-1"
+            disabled={login.isPending || waitSeconds !== undefined}
+          >
             {login.isPending ? 'Connexion…' : 'Se connecter'}
           </Button>
 
