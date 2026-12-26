@@ -13,6 +13,7 @@ import {
   FakeLlmServer,
   openStream,
   replyJson,
+  sseEvent,
   streamedAnswer,
   deltaEvent,
   writeInPieces,
@@ -235,6 +236,89 @@ describe('OpenAI-compatible provider (e2e)', () => {
 
     afterEach(() => {
       llmOptions.stream = false;
+      llmOptions.timeoutMs = 5_000;
+      llmOptions.firstTokenTimeoutMs = undefined;
+    });
+
+    describe('a model server that is slow', () => {
+      beforeEach(() => {
+        // 200 ms of silence are tolerated once the answer has started, 3 s before it does.
+        llmOptions.timeoutMs = 200;
+        llmOptions.firstTokenTimeoutMs = 3_000;
+      });
+
+      it('waits for a first token that is later than the silence limit', async () => {
+        llmServer.handler = async (_request, response) => {
+          openStream(response);
+          // The queue, or a cold start: nothing for 600 ms, three times the silence limit.
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          response.end(streamedAnswer(['Bonjour', ' !']));
+        };
+
+        const events = await send('Dis bonjour');
+
+        expect(events.at(-1)?.type).toBe('done');
+        expect(
+          eventsOfType(events, 'delta')
+            .map((event) => event.content)
+            .join(''),
+        ).toBe('Bonjour !');
+        const call = await prisma.llmCall.findFirstOrThrow();
+        expect(call.timeToFirstTokenMs).toBeGreaterThanOrEqual(550);
+        expect(call.outcome).toBe('COMPLETED');
+      });
+
+      it('does not cut a model that reasons for longer than the silence limit', async () => {
+        llmServer.handler = async (_request, response) => {
+          openStream(response);
+          for (let index = 0; index < 8; index += 1) {
+            response.write(
+              sseEvent({ choices: [{ delta: { reasoning: `step ${String(index)}` } }] }),
+            );
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          response.end(streamedAnswer(['Bonjour']));
+        };
+
+        const events = await send('Dis bonjour');
+
+        expect(events.at(-1)?.type).toBe('done');
+        expect(JSON.stringify(events)).not.toContain('step ');
+      });
+
+      it('cuts the answer after the silence limit once it has started, and keeps the start', async () => {
+        llmServer.handler = (_request, response) => {
+          openStream(response);
+          response.write(deltaEvent('Bon'));
+          // Then silence: the response stays open.
+        };
+
+        const events = await send('Dis bonjour');
+
+        expect(eventsOfType(events, 'error')[0]).toMatchObject({
+          code: 'LLM_TIMEOUT',
+          assistantMessage: { content: 'Bon', interrupted: true },
+        });
+        await vi.waitFor(() => {
+          expect(llmServer.aborted).toBe(1);
+        });
+      });
+
+      it('gives up after the first token limit when nothing ever comes', async () => {
+        llmOptions.firstTokenTimeoutMs = 400;
+        llmServer.handler = (_request, response) => {
+          openStream(response);
+        };
+
+        const events = await send('Dis bonjour');
+
+        expect(eventsOfType(events, 'error')[0]).toMatchObject({
+          code: 'LLM_TIMEOUT',
+          assistantMessage: null,
+        });
+        const call = await prisma.llmCall.findFirstOrThrow();
+        expect(call.durationMs).toBeGreaterThanOrEqual(350);
+      });
     });
 
     it('relays the pieces as they come and stores the usage of the usage chunk', async () => {
