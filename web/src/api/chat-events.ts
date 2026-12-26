@@ -33,6 +33,7 @@ const conversationSchema = z.object({
 export const CHAT_ERROR_CODES = [
   'LLM_UNAVAILABLE',
   'LLM_TIMEOUT',
+  'LLM_MODEL_NOT_FOUND',
   'LLM_ERROR',
   'INTERNAL',
 ] as const;

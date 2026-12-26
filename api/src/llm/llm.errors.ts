@@ -2,6 +2,7 @@ export const LLM_ERROR_CODES = [
   'LLM_UNAVAILABLE',
   'LLM_TIMEOUT',
   'LLM_ABORTED',
+  'LLM_MODEL_NOT_FOUND',
   'LLM_ERROR',
 ] as const;
 
@@ -11,6 +12,7 @@ const DEFAULT_MESSAGES: Record<LlmErrorCode, string> = {
   LLM_UNAVAILABLE: 'The language model server is unreachable',
   LLM_TIMEOUT: 'The language model took too long to respond',
   LLM_ABORTED: 'The generation was cancelled',
+  LLM_MODEL_NOT_FOUND: 'The language model does not exist on the server',
   LLM_ERROR: 'The language model returned an error',
 };
 

@@ -27,6 +27,7 @@ export type SendMessageInput = z.infer<ReturnType<typeof createSendMessageSchema
 export const CHAT_ERROR_CODES = [
   'LLM_UNAVAILABLE',
   'LLM_TIMEOUT',
+  'LLM_MODEL_NOT_FOUND',
   'LLM_ERROR',
   'INTERNAL',
 ] as const;
@@ -37,6 +38,7 @@ export type ChatErrorCode = (typeof CHAT_ERROR_CODES)[number];
 export const CHAT_ERROR_MESSAGES: Record<ChatErrorCode, string> = {
   LLM_UNAVAILABLE: 'The language model server is unreachable',
   LLM_TIMEOUT: 'The language model took too long to respond',
+  LLM_MODEL_NOT_FOUND: 'The language model does not exist on the server',
   LLM_ERROR: 'The language model returned an error',
   INTERNAL: 'An unexpected error occurred',
 };

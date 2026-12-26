@@ -7,6 +7,7 @@ import type { SendFailure } from './send-message';
 export const CHAT_ERROR_MESSAGES: Record<ChatErrorCode, string> = {
   LLM_UNAVAILABLE: 'Le serveur du modèle est injoignable.',
   LLM_TIMEOUT: 'Le modèle a mis trop de temps à répondre.',
+  LLM_MODEL_NOT_FOUND: 'Le modèle demandé n’existe pas sur le serveur.',
   LLM_ERROR: 'Le modèle a renvoyé une erreur.',
   INTERNAL: 'Une erreur inattendue est survenue.',
 };

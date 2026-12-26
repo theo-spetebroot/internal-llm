@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { LlmError } from '../llm.errors.js';
+import { LlmError, type LlmErrorCode } from '../llm.errors.js';
 import type {
   LlmChatResult,
   LlmMessage,
@@ -168,12 +168,43 @@ export class OpenAiCompatibleProvider implements LlmProvider {
   }
 
   private async failure(response: Response): Promise<LlmError> {
-    const detail = (await response.text().catch(() => '')).slice(0, MAX_ERROR_DETAIL);
+    const body = await response.text().catch(() => '');
+    const detail = body.slice(0, MAX_ERROR_DETAIL);
     return new LlmError(
-      'LLM_ERROR',
+      codeOfFailedStatus(response.status, body),
       `The model server answered ${String(response.status)}${detail === '' ? '' : `: ${detail}`}`,
     );
   }
+}
+
+/** The error body of an OpenAI-style server, or the plain `{"error": "…"}` of Ollama's own API. */
+const errorBodySchema = z.object({
+  error: z.union([z.string(), z.object({ message: z.string() })]),
+});
+
+function errorMessageOf(body: string): string {
+  try {
+    const parsed = errorBodySchema.safeParse(JSON.parse(body));
+    if (!parsed.success) return '';
+    return typeof parsed.data.error === 'string' ? parsed.data.error : parsed.data.error.message;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What a status other than 2xx means for the user:
+ * - 404 with a message about the model (Ollama: "model 'x' not found", vLLM: "The model `x` does
+ *   not exist"): the configured model is not on the server. Any other 404 is not that, for
+ *   example a base URL without `/v1`, which answers a bare "404 page not found";
+ * - 502, 503 and 504 (a proxy in front of the server that cannot reach it, a server that is
+ *   busy or still loading): the model cannot be reached for now;
+ * - anything else (400, 401, 500…): an error of the model server, which only the logs detail.
+ */
+function codeOfFailedStatus(status: number, body: string): LlmErrorCode {
+  if (status === 404 && /model/i.test(errorMessageOf(body))) return 'LLM_MODEL_NOT_FOUND';
+  if (status === 502 || status === 503 || status === 504) return 'LLM_UNAVAILABLE';
+  return 'LLM_ERROR';
 }
 
 function parseStreamChunk(data: string): z.infer<typeof streamChunkSchema> {

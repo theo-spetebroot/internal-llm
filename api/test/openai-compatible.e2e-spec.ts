@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LLM_OPTIONS, LLM_PROVIDER, type LlmOptions } from '../src/llm/llm.service.js';
 import { OpenAiCompatibleProvider } from '../src/llm/providers/openai-compatible.provider.js';
@@ -158,6 +158,76 @@ describe('OpenAI-compatible provider (e2e)', () => {
     expect(await prisma.message.count({ where: { role: 'USER' } })).toBe(1);
     expect(await prisma.message.count({ where: { role: 'ASSISTANT' } })).toBe(0);
   });
+  describe('failures of the model server', () => {
+    afterEach(() => {
+      llmOptions.timeoutMs = 5_000;
+    });
+
+    async function errorOf(content: string) {
+      const events = await send(content);
+      expect(events.map((event) => event.type)).toEqual(['start', 'error']);
+      return eventsOfType(events, 'error')[0];
+    }
+
+    it('says the model does not exist on a 404 about it, and records the code', async () => {
+      llmServer.handler = (_request, response) => {
+        replyJson(response, 404, errorBody("model 'qwen3.5:9b' not found", 'not_found_error'));
+      };
+
+      expect(await errorOf('Dis bonjour')).toMatchObject({
+        code: 'LLM_MODEL_NOT_FOUND',
+        assistantMessage: null,
+      });
+      expect(await prisma.message.count({ where: { role: 'USER' } })).toBe(1);
+      await expect
+        .poll(async () => (await prisma.llmCall.findFirst())?.errorCode)
+        .toBe('LLM_MODEL_NOT_FOUND');
+    });
+
+    it('says the server is unreachable on a 503', async () => {
+      llmServer.handler = (_request, response) => {
+        replyJson(response, 503, { error: 'server busy, please try again' });
+      };
+
+      expect(await errorOf('Dis bonjour')).toMatchObject({ code: 'LLM_UNAVAILABLE' });
+    });
+
+    it('says the server is unreachable when it drops the connection, like a closed tunnel', async () => {
+      llmServer.handler = (_request, response) => {
+        response.destroy();
+      };
+
+      expect(await errorOf('Dis bonjour')).toMatchObject({
+        code: 'LLM_UNAVAILABLE',
+        assistantMessage: null,
+      });
+    });
+
+    it('says the model took too long when the server stays silent', async () => {
+      llmOptions.timeoutMs = 300;
+      llmServer.handler = () => {
+        // Never answers.
+      };
+
+      expect(await errorOf('Dis bonjour')).toMatchObject({ code: 'LLM_TIMEOUT' });
+      await expect.poll(async () => (await prisma.llmCall.findFirst())?.outcome).toBe('TIMEOUT');
+      await vi.waitFor(() => {
+        expect(llmServer.aborted).toBe(1);
+      });
+    });
+
+    it('falls back to the generic error on anything else, without the detail', async () => {
+      llmServer.handler = (_request, response) => {
+        replyJson(response, 401, errorBody('invalid api key sk-secret'));
+      };
+
+      const error = await errorOf('Dis bonjour');
+
+      expect(error).toMatchObject({ code: 'LLM_ERROR' });
+      expect(JSON.stringify(error)).not.toContain('sk-secret');
+    });
+  });
+
   describe('streamed', () => {
     beforeEach(() => {
       llmOptions.stream = true;
