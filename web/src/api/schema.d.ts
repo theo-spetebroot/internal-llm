@@ -653,6 +653,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Too many messages from this user; the Retry-After header gives the number of seconds to wait. Nothing is saved and no generation starts. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     StatsController_me: {
