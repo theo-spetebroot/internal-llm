@@ -15,7 +15,11 @@ export interface OpenAiCompatibleOptions {
   model: string;
   /** Sent as a bearer token when set; many servers (Ollama) need none. */
   apiKey?: string | undefined;
+  /** Sent as `reasoning_effort` when set; left out of the request otherwise. */
+  reasoningEffort?: ReasoningEffort | undefined;
 }
+
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high';
 
 /** Longest part of an error body put in the message of the error (it is only ever logged). */
 const MAX_ERROR_DETAIL = 500;
@@ -77,7 +81,14 @@ export class OpenAiCompatibleProvider implements LlmProvider {
 
   /** The body of a request; `stream` tells whether the answer is wanted as server-sent events. */
   protected requestBody(messages: LlmMessage[], stream: boolean): Record<string, unknown> {
-    return { model: this.options.model, messages, stream };
+    return {
+      model: this.options.model,
+      messages,
+      stream,
+      ...(this.options.reasoningEffort === undefined
+        ? {}
+        : { reasoning_effort: this.options.reasoningEffort }),
+    };
   }
 
   /**

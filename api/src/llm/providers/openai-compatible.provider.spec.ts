@@ -8,7 +8,7 @@ import {
 } from '../../../test/helpers/fake-llm-server.js';
 import { isNetworkError, LlmError } from '../llm.errors.js';
 import type { LlmMessage } from '../llm.types.js';
-import { OpenAiCompatibleProvider } from './openai-compatible.provider.js';
+import { OpenAiCompatibleProvider, type ReasoningEffort } from './openai-compatible.provider.js';
 
 const MESSAGES: LlmMessage[] = [
   { role: 'system', content: 'Be brief.' },
@@ -17,11 +17,14 @@ const MESSAGES: LlmMessage[] = [
 
 const server = new FakeLlmServer();
 
-function createProvider(options: { apiKey?: string; baseUrl?: string } = {}) {
+function createProvider(
+  options: { apiKey?: string; baseUrl?: string; reasoningEffort?: ReasoningEffort } = {},
+) {
   return new OpenAiCompatibleProvider({
     baseUrl: options.baseUrl ?? server.baseUrl,
     model: 'qwen3.5:9b',
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+    reasoningEffort: options.reasoningEffort,
   });
 }
 
@@ -61,6 +64,21 @@ describe('OpenAiCompatibleProvider.chat', () => {
       expect(request?.url).toBe('/v1/chat/completions');
       expect(request?.headers['content-type']).toBe('application/json');
       expect(request?.body).toEqual({ model: 'qwen3.5:9b', messages: MESSAGES, stream: false });
+    });
+
+    it.each(['none', 'low', 'medium', 'high'] as const)(
+      'sends reasoning_effort=%s when it is set',
+      async (reasoningEffort) => {
+        await chat(createProvider({ reasoningEffort }));
+
+        expect(server.lastBody['reasoning_effort']).toBe(reasoningEffort);
+      },
+    );
+
+    it('sends no reasoning_effort when it is not set', async () => {
+      await chat();
+
+      expect(server.lastBody).not.toHaveProperty('reasoning_effort');
     });
 
     it('sends no Authorization header without an API key', async () => {
@@ -114,7 +132,25 @@ describe('OpenAiCompatibleProvider.chat', () => {
         });
       };
 
-      expect((await chat()).text).toBe('Bonjour !');
+      expect(await chat()).toEqual({
+        text: 'Bonjour !',
+        usage: { promptTokens: 29, completionTokens: 3 },
+      });
+    });
+
+    it('never returns a reasoning, wherever the server puts it', async () => {
+      server.handler = (_request, response) => {
+        replyJson(
+          response,
+          200,
+          completion('Bonjour !', undefined, {
+            reasoning: 'secret thoughts',
+            reasoning_content: 'more secret thoughts',
+          }),
+        );
+      };
+
+      expect(JSON.stringify(await chat())).not.toContain('thoughts');
     });
 
     it.each([
