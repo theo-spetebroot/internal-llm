@@ -137,3 +137,84 @@ export function completion(
 export function errorBody(message: string, type = 'api_error'): Record<string, unknown> {
   return { error: { message, type, param: null, code: null } };
 }
+
+/** One server-sent event carrying a JSON chunk of a streamed reply. */
+export function sseEvent(chunk: unknown): string {
+  return `data: ${JSON.stringify(chunk)}\n\n`;
+}
+
+export const SSE_DONE = 'data: [DONE]\n\n';
+
+/** A chunk with a piece of the answer, as Ollama sends it (the first one also has the role). */
+export function deltaEvent(text: string, delta: Record<string, unknown> = {}): string {
+  return sseEvent({
+    id: 'chatcmpl-1',
+    object: 'chat.completion.chunk',
+    model: 'fake',
+    choices: [{ index: 0, delta: { content: text, ...delta }, finish_reason: null }],
+  });
+}
+
+/** The chunk that closes the answer: an empty delta and a finish reason. */
+export function finishEvent(): string {
+  return sseEvent({
+    id: 'chatcmpl-1',
+    object: 'chat.completion.chunk',
+    model: 'fake',
+    choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+  });
+}
+
+/**
+ * The chunk Ollama sends after the last choice when `stream_options.include_usage` is set: no
+ * choice at all, the usage, and a non-standard `timings` field.
+ */
+export function usageEvent(promptTokens: number, completionTokens: number): string {
+  return sseEvent({
+    id: 'chatcmpl-1',
+    object: 'chat.completion.chunk',
+    model: 'fake',
+    choices: [],
+    usage: {
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      total_tokens: promptTokens + completionTokens,
+    },
+    timings: { prompt_n: promptTokens, prompt_ms: 12, predicted_n: completionTokens },
+  });
+}
+
+/** A complete streamed reply for the given pieces of text, usage chunk and `[DONE]` included. */
+export function streamedAnswer(
+  pieces: string[],
+  usage: { prompt: number; completion: number } | null = { prompt: 19, completion: pieces.length },
+): string {
+  return [
+    ...pieces.map((piece, index) => deltaEvent(piece, index === 0 ? { role: 'assistant' } : {})),
+    finishEvent(),
+    ...(usage ? [usageEvent(usage.prompt, usage.completion)] : []),
+    SSE_DONE,
+  ].join('');
+}
+
+/** Starts a `text/event-stream` reply. */
+export function openStream(response: ServerResponse): void {
+  response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+}
+
+/**
+ * Writes `text` in network writes of `size` bytes, a moment apart so that the client really
+ * gets them as separate reads, whatever the text looks like.
+ */
+export async function writeInPieces(
+  response: ServerResponse,
+  text: string,
+  size: number,
+): Promise<void> {
+  const bytes = Buffer.from(text, 'utf8');
+  for (let start = 0; start < bytes.length; start += size) {
+    if (response.destroyed) return;
+    response.write(bytes.subarray(start, start + size));
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+}
