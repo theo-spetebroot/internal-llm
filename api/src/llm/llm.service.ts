@@ -24,6 +24,11 @@ export interface LlmOptions {
    * Defaults to `timeoutMs`.
    */
   firstTokenTimeoutMs?: number | undefined;
+  /**
+   * Context window of the model, in tokens. When set, a warning is logged for a call whose
+   * prompt, as the provider reports it, fills it: the server probably truncated it.
+   */
+  contextTokens?: number | undefined;
   /** Prepended to every conversation; not stored in the database. */
   systemPrompt?: string | undefined;
 }
@@ -33,6 +38,9 @@ export interface LlmCallContext {
   userId: string;
   conversationId: string;
 }
+
+/** Share of the context window from which the prompt is taken to have been truncated. */
+const CONTEXT_FULL_RATIO = 0.95;
 
 class LlmTimeoutSignal extends Error {}
 
@@ -164,6 +172,7 @@ export class LlmService {
         reportedUsage = usage;
         yield text;
       }
+      this.warnIfContextFull(reportedUsage);
       outcome = LlmCallOutcome.COMPLETED;
       completedUsage = reportedUsage
         ? { ...reportedUsage, estimated: false }
@@ -205,6 +214,21 @@ export class LlmService {
       `${call.errorCode === null ? '' : `, ${call.errorCode}`})`;
     if (call.errorCode === null) this.logger.log(message);
     else this.logger.warn(message);
+  }
+
+  /**
+   * Servers such as Ollama cut a prompt that exceeds the context window without any error, so
+   * the model answers from a history missing its beginning. The figure is the one the server
+   * reports; never the prompt itself.
+   */
+  private warnIfContextFull(usage: LlmUsage | undefined): void {
+    const { contextTokens } = this.options;
+    if (usage === undefined || contextTokens === undefined) return;
+    if (usage.promptTokens < contextTokens * CONTEXT_FULL_RATIO) return;
+    this.logger.warn(
+      `LLM prompt of ${String(usage.promptTokens)} tokens fills the context window of ` +
+        `${String(contextTokens)}: the model server probably truncated it`,
+    );
   }
 
   private withSystemPrompt(history: LlmMessage[]): LlmMessage[] {

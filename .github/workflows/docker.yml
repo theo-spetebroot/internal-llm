@@ -34,6 +34,7 @@ jobs:
               - 'web/**'
               - 'docker-compose.yml'
               - '.github/workflows/docker.yml'
+              - '.github/scripts/fake-model-server.mjs'
             env:
               - '.env.example'
               - 'docker-compose.yml'
@@ -146,9 +147,53 @@ jobs:
           grep -q '"type":"delta"' stream.txt
           grep -q '"type":"done"' stream.txt
 
+      # A model server on the host, reached from the API container as host.docker.internal (the
+      # extra_hosts line of docker-compose.yml): real streamed answers through the provider, the
+      # usage the server reports, and the error shown when the server goes away.
+      - name: Answer through a model server running on the host
+        run: |
+          node .github/scripts/fake-model-server.mjs 11435 model-requests.jsonl > model-server.log 2>&1 &
+          echo "MODEL_SERVER_PID=$!" >> "$GITHUB_ENV"
+          for _ in $(seq 1 30); do
+            curl -fsS http://localhost:11435/v1/models > /dev/null && break
+            sleep 1
+          done
+          {
+            echo "LLM_PROVIDER=openai-compatible"
+            echo "LLM_BASE_URL=http://host.docker.internal:11435/v1"
+            echo "LLM_MODEL=fake-model"
+          } >> .env
+          docker compose up -d --no-build --wait --wait-timeout 180
+          # Nginx resolved the address of the API when it started.
+          docker compose up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 web
+          id="$(curl -fsS -b cookies.txt -H 'Content-Type: application/json' -d '{}' "$BASE_URL/api/conversations" | jq -r .id)"
+          curl -fsSN -b cookies.txt -H 'Content-Type: application/json' -d '{"content":"Hello"}' \
+            "$BASE_URL/api/conversations/$id/messages" > model-stream.txt
+          cat model-stream.txt
+          test "$(grep -c '"type":"delta"' model-stream.txt)" -ge 2
+          grep -q '"type":"done"' model-stream.txt
+          grep -q '"content":"Hello from the fake model"' model-stream.txt
+          # The usage comes from the model server, not from an estimate.
+          grep -q '"tokensEstimated":false' model-stream.txt
+          grep -q '"promptTokens":7' model-stream.txt
+          grep -q '"model":"fake-model"' model-requests.jsonl
+          grep -q '"reasoning_effort":"none"' model-requests.jsonl
+          grep -q '"include_usage":true' model-requests.jsonl
+
+      - name: Say so when the model server is gone
+        run: |
+          kill "$MODEL_SERVER_PID"
+          id="$(curl -fsS -b cookies.txt -H 'Content-Type: application/json' -d '{}' "$BASE_URL/api/conversations" | jq -r .id)"
+          curl -fsSN -b cookies.txt -H 'Content-Type: application/json' -d '{"content":"Hello"}' \
+            "$BASE_URL/api/conversations/$id/messages" > gone-stream.txt
+          cat gone-stream.txt
+          grep -q '"code":"LLM_UNAVAILABLE"' gone-stream.txt
+
       - name: Logs
         if: failure()
-        run: docker compose logs --no-color
+        run: |
+          cat model-server.log || true
+          docker compose logs --no-color
 
       - name: Stop the stack
         if: always()

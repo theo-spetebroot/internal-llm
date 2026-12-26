@@ -824,6 +824,58 @@ describe('LlmService', () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
+    describe('the context window', () => {
+      const withContext = (contextTokens: number | undefined): LlmOptions => ({
+        ...defaults,
+        contextTokens,
+      });
+      const promptOf = (promptTokens: number) =>
+        fakeProvider(['Hello'], 0, { promptTokens, completionTokens: 1 });
+
+      it.each([950, 1_000, 5_000])(
+        'warns when the prompt reported (%i tokens) reaches 95%% of 1000',
+        async (promptTokens) => {
+          const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+          await collect(newService(promptOf(promptTokens), withContext(1_000)));
+
+          expect(warn).toHaveBeenCalledTimes(1);
+          expect(warn).toHaveBeenCalledWith(
+            `LLM prompt of ${String(promptTokens)} tokens fills the context window of 1000: ` +
+              'the model server probably truncated it',
+          );
+        },
+      );
+
+      it('does not warn below 95%', async () => {
+        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+        await collect(newService(promptOf(949), withContext(1_000)));
+
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('does not warn without a context size, or without reported usage', async () => {
+        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+        await collect(newService(promptOf(100_000), withContext(undefined)));
+        await collect(newService(fakeProvider(['Hello']), withContext(1)));
+
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('warns for a call that is not streamed too, and never shows the prompt', async () => {
+        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        const secret: LlmMessage[] = [{ role: 'user', content: 'my secret question' }];
+
+        const service = newService(promptOf(2_000), { ...withContext(1_000), stream: false });
+        await generateAll(service, secret);
+
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
+      });
+    });
+
     it('logs a failed call as a warning with its error code', async () => {
       const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
       const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);

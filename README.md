@@ -387,6 +387,7 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
 | `LLM_MODEL`            | -       | Required with `openai-compatible`: the model name the server knows                               |
 | `LLM_API_KEY`          | -       | Optional bearer token; left out of the request when empty                                        |
 | `LLM_REASONING_EFFORT` | `none`  | `reasoning_effort` sent to the server: `none`, `low`, `medium`, `high`, or empty to send nothing |
+| `LLM_CONTEXT_TOKENS`   | `16384` | Context window of the model, in tokens (prompt and answer together)                              |
 
 - The API refuses to start with `LLM_PROVIDER=openai-compatible` and no `LLM_BASE_URL` or
   `LLM_MODEL`. Nothing falls back to the mock when the server is down: the user gets an error
@@ -433,6 +434,103 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
 - A stream that stops before the server's `[DONE]` marker (a dead server, a closed tunnel) is an
   error, not a shorter answer: the part received is kept in the conversation, marked as
   interrupted.
+- **Context window.** The model reads a limited number of tokens, prompt and answer together
+  (16384 for `qwen3.5:35b` as served by Ollama; set `LLM_CONTEXT_TOKENS` to what the server really
+  uses, `num_ctx` for Ollama, not to what the model could do). A server such as Ollama cuts a
+  longer prompt **silently**: the model then answers from a history without its beginning. The
+  API does not cut anything yet; it logs a warning (never the prompt) when the prompt tokens the
+  server reports reach 95% of the window. The whole history is still sent at every message, so
+  the truncation of the history ([#25](https://github.com/theo-spetebroot/internal-llm/issues/25))
+  must budget from this setting, leave room for the answer, keep the last message and the system
+  prompt, and mind that the estimate of 4 characters per token is rough: the real
+  `promptTokens` of the previous answer are a better base. A single message of
+  `MAX_MESSAGE_LENGTH` characters can already take half of the window.
+
+## Connecting your LLM server
+
+The API reaches the model server over HTTP, from wherever it runs. What matters is the URL that
+**the API** can use, which is not always the one your browser or your terminal uses.
+
+### Which URL
+
+| Where the model server is                         | API on your machine (`npm run start:dev`) | API in Docker (`docker compose up`)                                             |
+| ------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------- |
+| On your machine (Ollama installed locally)        | `http://localhost:11434/v1`               | `http://host.docker.internal:11434/v1`                                          |
+| On another machine, through an SSH tunnel         | `http://localhost:<local port>/v1`        | `http://host.docker.internal:<local port>/v1`                                   |
+| On another machine, reachable by URL (HTTPS, VPN) | `https://llm.example.com/v1`              | the same URL                                                                    |
+| In another Compose project                        | -                                         | Put both on a shared network and use the service name: `http://ollama:11434/v1` |
+
+- Inside a container `localhost` is the container itself, not your machine: use
+  `host.docker.internal`. Docker Desktop provides that name; on Linux `docker-compose.yml` maps
+  it to the host (`extra_hosts: host.docker.internal:host-gateway` on the `api` service).
+- A tunnel opened with `ssh -L` listens on `localhost` of the machine where you ran `ssh`. For a
+  container to reach it, the tunnel must accept connections from Docker's network: with
+  OpenSSH, `-L 0.0.0.0:11435:localhost:11434` (or `GatewayPorts`) instead of
+  `-L 11435:localhost:11434`; mind who else can then reach that port, and prefer a firewall rule
+  to a wide-open one. With Docker Desktop, the plain `-L` form works.
+- If several model servers run on your machine (a local Ollama and a tunnelled one), they must not
+  share a port: give the tunnel another local port (here 11435) and double-check which one a URL
+  leads to before pointing the API at it.
+- Ollama needs no key. For a server that does, set `LLM_API_KEY`: it is sent as a bearer token.
+
+### Settings
+
+In `api/.env` for the API run by hand, in the `.env` of the repository for Docker Compose (both
+have the same variables, see the `.env.example` files). For a model `qwen3.5:35b` served by Ollama
+on a tunnel:
+
+```sh
+# api/.env, API run by hand
+LLM_PROVIDER=openai-compatible
+LLM_BASE_URL=http://localhost:11435/v1
+LLM_MODEL=qwen3.5:35b
+LLM_CONTEXT_TOKENS=16384
+```
+
+```sh
+# .env at the root, Docker Compose
+LLM_PROVIDER=openai-compatible
+LLM_BASE_URL=http://host.docker.internal:11435/v1
+LLM_MODEL=qwen3.5:35b
+LLM_CONTEXT_TOKENS=16384
+```
+
+Then restart the API (`docker compose up -d` recreates the container when its environment
+changed). `LLM_PROVIDER` is the only switch: set it back to `mock` to work without the server.
+The other settings (timeouts, reasoning) have defaults made for a slow remote server, see
+[LLM provider](#llm-provider).
+
+### Checking it by hand
+
+Before blaming the API, ask the server the way the API does (`$BASE` is `LLM_BASE_URL`):
+
+```sh
+curl "$BASE/models"                                  # the model names it knows
+curl "$BASE/chat/completions" -H "Content-Type: application/json" -d '{
+  "model": "qwen3.5:35b", "stream": false, "reasoning_effort": "none",
+  "messages": [{ "role": "user", "content": "Say hello." }] }'
+```
+
+Then, in the app, what to look at (the first answer after the server was idle can take over a
+minute: the model is being loaded):
+
+1. **A first answer.** It streams in. After a few seconds without a first word the page says the
+   model is starting or busy. The Usage page counts its tokens without the “estimés” badge (the server reported them).
+2. **Stop.** Press "Arrêter" during an answer: the answer is kept as interrupted, and the server
+   stops generating (`ollama ps`, or its logs).
+3. **Two conversations at once.** Start an answer, then write in another conversation: refused,
+   with a message that says an answer is already in progress. Two users at the same time: the
+   second one waits for the model server, without being refused.
+4. **Server gone.** Close the tunnel during an answer: the part received stays, marked as
+   interrupted, with "Le serveur du modèle est injoignable."
+5. **Wrong model.** Set `LLM_MODEL` to a name the server does not know: "Le modèle demandé
+   n’existe pas sur le serveur."
+6. **Long conversation.** Past `LLM_CONTEXT_TOKENS` the API logs the truncation warning (the
+   model has then lost the beginning of the conversation).
+
+The Docker CI runs the Compose path on every change, against a stand-in for the model server
+running on the host (`.github/scripts/fake-model-server.mjs`): streamed answer, token usage as
+reported, and the error once the server stops.
 
 ## Local development
 

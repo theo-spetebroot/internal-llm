@@ -82,6 +82,12 @@ export const envSchema = z
       .enum(['none', 'low', 'medium', 'high', ''])
       .default('none')
       .transform((value) => (value === '' ? undefined : value)),
+    /**
+     * Size of the context window of the model, in tokens (prompt and answer together). A server
+     * such as Ollama truncates a longer prompt silently, so the API logs a warning when the
+     * prompt the server reports fills it, and the history sent to the model has to fit.
+     */
+    LLM_CONTEXT_TOKENS: z.coerce.number().int().min(256).default(16_384),
     /** Stream tokens when the provider supports it; otherwise wait for the full answer. */
     LLM_STREAM: z.stringbool().default(true),
     /**

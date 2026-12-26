@@ -23,6 +23,7 @@ import { LLM_OPTIONS, LLM_PROVIDER, type LlmOptions, LlmService } from './llm.se
         stream: config.get('LLM_STREAM', { infer: true }),
         timeoutMs: config.get('LLM_TIMEOUT_MS', { infer: true }),
         firstTokenTimeoutMs: config.get('LLM_FIRST_TOKEN_TIMEOUT_MS', { infer: true }),
+        contextTokens: config.get('LLM_CONTEXT_TOKENS', { infer: true }),
         systemPrompt: config.get('LLM_SYSTEM_PROMPT', { infer: true }),
       }),
     },
