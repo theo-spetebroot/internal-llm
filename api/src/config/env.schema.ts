@@ -6,72 +6,103 @@ import { LLM_PROVIDER_NAMES } from '../llm/llm-provider.registry.js';
  * Single source of truth for the API configuration.
  * The app refuses to start when a variable is missing or malformed.
  */
-export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+/** A variable that is set but empty (`LLM_API_KEY=` in a `.env` file) counts as not set. */
+const optionalText = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value === '' ? undefined : value));
 
-  /** Minimum level of the logs (`silent` turns them off). */
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
 
-  /** Secret used to sign session JWTs. Generate one with `openssl rand -base64 48`. */
-  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters long'),
-  /** Session lifetime, shared by the JWT and its cookie. Default: 7 days. */
-  JWT_EXPIRES_IN_SECONDS: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(7 * 24 * 60 * 60),
-  /** Set to true once the app is served over HTTPS (cookie then only sent over TLS). */
-  COOKIE_SECURE: z.stringbool().default(false),
-  /**
-   * Number of reverse proxies between the clients and the API. Express then takes the client
-   * address from `X-Forwarded-For`, counting that many hops from the right (what a client sends
-   * sits on the left and is ignored). It must match the real topology: too low, every client
-   * looks like the proxy; too high, a client can forge its own address. 0 = no proxy, the
-   * header is ignored. The upper bound only catches typos.
-   */
-  TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
+    /** Minimum level of the logs (`silent` turns them off). */
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
 
-  /**
-   * Login brute-force protection (POST /api/auth/login). Only attempts that end in an error are
-   * held against the caller: a valid login gives its slot back. Past a limit the route answers
-   * 429 with a Retry-After header. The state is in memory (one API instance). The upper bounds
-   * only catch typos.
-   */
-  LOGIN_RATE_LIMIT_EMAIL_MAX: z.coerce.number().int().min(1).max(1000).default(5),
-  LOGIN_RATE_LIMIT_IP_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
-  LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
+    /** Secret used to sign session JWTs. Generate one with `openssl rand -base64 48`. */
+    JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters long'),
+    /** Session lifetime, shared by the JWT and its cookie. Default: 7 days. */
+    JWT_EXPIRES_IN_SECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(7 * 24 * 60 * 60),
+    /** Set to true once the app is served over HTTPS (cookie then only sent over TLS). */
+    COOKIE_SECURE: z.stringbool().default(false),
+    /**
+     * Number of reverse proxies between the clients and the API. Express then takes the client
+     * address from `X-Forwarded-For`, counting that many hops from the right (what a client sends
+     * sits on the left and is ignored). It must match the real topology: too low, every client
+     * looks like the proxy; too high, a client can forge its own address. 0 = no proxy, the
+     * header is ignored. The upper bound only catches typos.
+     */
+    TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 
-  /**
-   * Limit on the messages one user can send (POST /api/conversations/:id/messages), each of
-   * them starting an LLM generation. Per user, not per address, over a sliding window. Past
-   * the limit the route answers 429 with a Retry-After header, before any stream starts. The
-   * state is in memory (one API instance). The upper bounds only catch typos.
-   */
-  MESSAGE_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
-  MESSAGE_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
+    /**
+     * Login brute-force protection (POST /api/auth/login). Only attempts that end in an error are
+     * held against the caller: a valid login gives its slot back. Past a limit the route answers
+     * 429 with a Retry-After header. The state is in memory (one API instance). The upper bounds
+     * only catch typos.
+     */
+    LOGIN_RATE_LIMIT_EMAIL_MAX: z.coerce.number().int().min(1).max(1000).default(5),
+    LOGIN_RATE_LIMIT_IP_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
+    LOGIN_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
 
-  /** Which `LlmProvider` implementation answers (see llm/llm-provider.registry.ts). */
-  LLM_PROVIDER: z.enum(LLM_PROVIDER_NAMES).default('mock'),
-  /** Stream tokens when the provider supports it; otherwise wait for the full answer. */
-  LLM_STREAM: z.stringbool().default(true),
-  /** Full-call timeout (non-streaming) or max silence between tokens (streaming). */
-  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
-  /** Maximum length of a user message, in characters. */
-  MAX_MESSAGE_LENGTH: z.coerce.number().int().positive().default(32_000),
-  /** Optional system prompt prepended to every conversation. */
-  LLM_SYSTEM_PROMPT: z
-    .string()
-    .trim()
-    .optional()
-    .transform((value) => (value === '' ? undefined : value)),
-  /**
-   * Recorded LLM calls older than this many days are deleted by the daily purge. The upper
-   * bound (10 years) only keeps the cut-off date a valid date.
-   */
-  LLM_CALL_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
-});
+    /**
+     * Limit on the messages one user can send (POST /api/conversations/:id/messages), each of
+     * them starting an LLM generation. Per user, not per address, over a sliding window. Past
+     * the limit the route answers 429 with a Retry-After header, before any stream starts. The
+     * state is in memory (one API instance). The upper bounds only catch typos.
+     */
+    MESSAGE_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
+    MESSAGE_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
+
+    /** Which `LlmProvider` implementation answers (see llm/llm-provider.registry.ts). */
+    LLM_PROVIDER: z.enum(LLM_PROVIDER_NAMES).default('mock'),
+    /**
+     * Settings of the `openai-compatible` provider (Ollama, vLLM, llama.cpp…). The base URL and
+     * the model are required with that provider and unused with the others.
+     * `LLM_BASE_URL` includes the API prefix, e.g. `http://localhost:11434/v1`.
+     */
+    LLM_BASE_URL: optionalText.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    LLM_MODEL: optionalText,
+    /** Sent as a bearer token when set. Many servers (Ollama) need none. */
+    LLM_API_KEY: optionalText,
+    /** Stream tokens when the provider supports it; otherwise wait for the full answer. */
+    LLM_STREAM: z.stringbool().default(true),
+    /** Full-call timeout (non-streaming) or max silence between tokens (streaming). */
+    LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+    /** Maximum length of a user message, in characters. */
+    MAX_MESSAGE_LENGTH: z.coerce.number().int().positive().default(32_000),
+    /** Optional system prompt prepended to every conversation. */
+    LLM_SYSTEM_PROMPT: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value === '' ? undefined : value)),
+    /**
+     * Recorded LLM calls older than this many days are deleted by the daily purge. The upper
+     * bound (10 years) only keeps the cut-off date a valid date.
+     */
+    LLM_CALL_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  })
+  .superRefine((env, context) => {
+    if (env.LLM_PROVIDER !== 'openai-compatible') return;
+    for (const name of ['LLM_BASE_URL', 'LLM_MODEL'] as const) {
+      if (env[name] === undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: [name],
+          message: `${name} is required when LLM_PROVIDER is openai-compatible`,
+        });
+      }
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 
