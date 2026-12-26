@@ -383,6 +383,21 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
 - The token usage the server reports is stored as is (`tokensEstimated = false`): when streaming
   it comes in the last chunk, which the API asks for with `stream_options.include_usage`. A server
   that sends none gets estimated figures (`tokensEstimated = true`).
+- What the user sees when the model server fails (the detail the server gave only goes to the
+  logs), and what happens to the part of the answer already received: it is kept, marked as
+  interrupted.
+
+  | Failure                                                      | Code                  | Message (web client)                           |
+  | ------------------------------------------------------------ | --------------------- | ---------------------------------------------- |
+  | Connection refused or dropped (tunnel closed), 502, 503, 504 | `LLM_UNAVAILABLE`     | Le serveur du modèle est injoignable.          |
+  | No answer within the time limit                              | `LLM_TIMEOUT`         | Le modèle a mis trop de temps à répondre.      |
+  | 404 about the model: `LLM_MODEL` is not on the server        | `LLM_MODEL_NOT_FOUND` | Le modèle demandé n’existe pas sur le serveur. |
+  | Any other status, a reply or a stream that is not valid      | `LLM_ERROR`           | Le modèle a renvoyé une erreur.                |
+  | Anything unexpected in the API                               | `INTERNAL`            | Une erreur inattendue est survenue.            |
+
+  The user cancelling is not a failure: nothing is sent, and the request to the model server is
+  closed.
+
 - A stream that stops before the server's `[DONE]` marker (a dead server, a closed tunnel) is an
   error, not a shorter answer: the part received is kept in the conversation, marked as
   interrupted.
