@@ -12,6 +12,7 @@ import {
   type MessageRateLimitOptions,
   MessageRateLimiter,
 } from './message-rate-limiter.js';
+import { UserGenerationLocks } from './user-generation-locks.js';
 
 @Module({
   imports: [ConversationsModule, LlmModule],
@@ -19,6 +20,7 @@ import {
   providers: [
     ChatService,
     ConversationLocks,
+    UserGenerationLocks,
     {
       provide: MESSAGE_RATE_LIMIT_OPTIONS,
       inject: [ConfigService],
