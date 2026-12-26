@@ -280,6 +280,40 @@ client puts in the header itself sits on the left and is ignored.
 - The API must not be reachable except through the proxy: a client talking to it directly could
   send any `X-Forwarded-For`. In `docker-compose.yml` only `web` publishes a port.
 
+### Security headers of the API
+
+The API sets security headers on every response (errors and streams included) with
+[helmet](https://helmetjs.github.io/), configured in `configureApp` (`api/src/app.setup.ts`) so
+that the e2e tests exercise it. It is tuned for a JSON API reached through Nginx, on the same
+origin as the web client:
+
+| Header                                                       | Value           |
+| ------------------------------------------------------------ | --------------- |
+| `X-Content-Type-Options`                                     | `nosniff`       |
+| `X-Frame-Options`                                            | `DENY`          |
+| `Referrer-Policy`                                            | `no-referrer`   |
+| `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` | `same-origin`   |
+| `Origin-Agent-Cluster`                                       | `?1`            |
+| `X-DNS-Prefetch-Control`, `X-Download-Options`               | `off`, `noopen` |
+| `X-Permitted-Cross-Domain-Policies`, `X-XSS-Protection`      | `none`, `0`     |
+
+`X-Powered-By` is removed. Two headers are left out on purpose:
+
+- **`Content-Security-Policy`.** The API serves no document except the Swagger UI, whose inline
+  script a strict policy would break. The policy of the web client belongs to Nginx (#27).
+- **`Strict-Transport-Security`.** Browsers only honour it over HTTPS, which is terminated in front
+  of the API. It will be set by that proxy with the HTTPS setup (milestone 4), where
+  `includeSubDomains` can be decided for the whole domain.
+
+The static files served by Nginx get their own headers from `web/nginx/security-headers.conf`.
+
+**The Swagger UI stays reachable in production** at `/api/docs` (and `/api/docs-json`), through
+Nginx like the rest of `/api/`. It is a decision, not an oversight: the OpenAPI document is
+already public in this repository (`api/openapi.json`), the page shows no data (every route but
+the login still needs the session cookie), and it is the quickest way to try the API. To hide it
+in a deployment, remove the `setupSwagger(app)` call in `api/src/main.ts`, or block the path in
+the Nginx configuration with `location /api/docs { return 404; }`.
+
 ### Usage stats
 
 `GET /api/stats/me` returns the caller's own usage; the queries filter on the signed-in user, so
