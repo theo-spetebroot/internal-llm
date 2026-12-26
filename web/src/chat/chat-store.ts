@@ -3,7 +3,7 @@ import { notifyManager, type QueryClient } from '@tanstack/react-query';
 import { readChatEvents } from '@/api/chat-stream';
 import { conversationKeys, type Message } from '@/conversations/conversations-api';
 
-import { BROKEN_STREAM_MESSAGE, CHAT_ERROR_MESSAGES, SEND_FAILURE_MESSAGES } from './chat-errors';
+import { BROKEN_STREAM_MESSAGE, CHAT_ERROR_MESSAGES, describeSendFailure } from './chat-errors';
 import { appendMessages, upsertConversation } from './conversation-cache';
 import { SendMessageError, openChatStream } from './send-message';
 
@@ -85,8 +85,9 @@ export class ChatStore {
         void this.refresh();
         return 'saved';
       } else {
-        const reason = error instanceof SendMessageError ? error.reason : 'unreachable';
-        fail(SEND_FAILURE_MESSAGES[reason]);
+        const failure = error instanceof SendMessageError ? error : undefined;
+        const reason = failure?.reason ?? 'unreachable';
+        fail(describeSendFailure(reason, failure?.retryAfterSeconds));
         if (reason === 'not-found') void this.refresh();
       }
       return 'not-saved';

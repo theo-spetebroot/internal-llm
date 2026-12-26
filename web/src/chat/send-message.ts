@@ -1,15 +1,23 @@
+import { parseRetryAfter } from '@/auth/rate-limit';
 import { api } from '@/api/client';
 
 /** Why a message could not be sent (before any event was received). */
-export type SendFailure = 'busy' | 'invalid' | 'not-found' | 'unreachable' | 'server';
+export type SendFailure =
+  'busy' | 'invalid' | 'not-found' | 'rate-limited' | 'unreachable' | 'server';
 
 export class SendMessageError extends Error {
+  readonly retryAfterSeconds: number | undefined;
+
   constructor(
     readonly reason: SendFailure,
-    options?: ErrorOptions,
+    options?: ErrorOptions & {
+      /** For `rate-limited`: seconds to wait, from `Retry-After` (`undefined` when unusable). */
+      retryAfterSeconds?: number | undefined;
+    },
   ) {
     super(`Message not sent: ${reason}`, options);
     this.name = 'SendMessageError';
+    this.retryAfterSeconds = options?.retryAfterSeconds;
   }
 }
 
@@ -43,5 +51,10 @@ export async function openChatStream(
 
   const { data, response } = result;
   if (response.ok && data) return data;
+  if (response.status === 429) {
+    throw new SendMessageError('rate-limited', {
+      retryAfterSeconds: parseRetryAfter(response.headers.get('Retry-After')),
+    });
+  }
   throw new SendMessageError(FAILURE_BY_STATUS[response.status] ?? 'server');
 }
