@@ -139,6 +139,32 @@ describe('sending a message', () => {
     expect(backend.sendRequests).toBe(0);
   });
 
+  it.each([
+    ['LLM_UNAVAILABLE', 'Le serveur du modèle est injoignable.'],
+    ['LLM_TIMEOUT', 'Le modèle a mis trop de temps à répondre.'],
+    ['LLM_MODEL_NOT_FOUND', 'Le modèle demandé n’existe pas sur le serveur.'],
+    ['LLM_ERROR', 'Le modèle a renvoyé une erreur.'],
+    ['INTERNAL', 'Une erreur inattendue est survenue.'],
+  ] as const)(
+    'shows a specific message and keeps the partial answer on %s',
+    async (code, message) => {
+      backend.chat = { error: { code, partial: 'Il était une fois' } };
+      const { user } = await openConversation();
+
+      await user.type(composer(), 'Une histoire{Enter}');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      await waitFor(() => {
+        expect(
+          screen.getAllByRole('article', { name: 'Réponse du modèle' }).at(-1),
+        ).toHaveTextContent('Réponse interrompue');
+      });
+      expect(
+        screen.getAllByRole('article', { name: 'Réponse du modèle' }).at(-1),
+      ).toHaveTextContent('Il était une fois');
+    },
+  );
+
   it('shows the partial answer and the reason when the model fails', async () => {
     backend.chat = { error: { code: 'LLM_TIMEOUT', partial: 'Il était une fois' } };
     const { user } = await openConversation();

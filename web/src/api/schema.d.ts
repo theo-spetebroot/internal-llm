@@ -231,7 +231,7 @@ export interface components {
             /** @enum {string} */
             type: "error";
             /** @enum {string} */
-            code: "LLM_UNAVAILABLE" | "LLM_TIMEOUT" | "LLM_ERROR" | "INTERNAL";
+            code: "LLM_UNAVAILABLE" | "LLM_TIMEOUT" | "LLM_MODEL_NOT_FOUND" | "LLM_ERROR" | "INTERNAL";
             message: string;
             assistantMessage: components["schemas"]["Message"] | null;
         };

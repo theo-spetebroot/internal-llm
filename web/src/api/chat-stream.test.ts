@@ -42,6 +42,21 @@ describe('readChatEvents', () => {
     expect(await collect(readChatEvents(streamFrom(chunks)))).toEqual(events);
   });
 
+  it.each(['LLM_UNAVAILABLE', 'LLM_TIMEOUT', 'LLM_MODEL_NOT_FOUND', 'LLM_ERROR', 'INTERNAL'])(
+    'accepts the error code %s',
+    async (code) => {
+      const events = [{ type: 'error', code, message: 'Erreur', assistantMessage: null }];
+
+      expect(await collect(readChatEvents(streamFrom(events.map(sse))))).toEqual(events);
+    },
+  );
+
+  it('rejects an error code it does not know', async () => {
+    const event = { type: 'error', code: 'LLM_NEW', message: 'Erreur', assistantMessage: null };
+
+    await expect(collect(readChatEvents(streamFrom([sse(event)])))).rejects.toBeInstanceOf(Error);
+  });
+
   it('accepts an error event with or without a partial answer', async () => {
     const events = [
       { type: 'error', code: 'LLM_TIMEOUT', message: 'Trop long', assistantMessage: null },
