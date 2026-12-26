@@ -191,17 +191,63 @@ describe('OpenAiCompatibleProvider.chat', () => {
   });
 
   describe('failures', () => {
-    it.each([400, 404, 500, 503])('fails with LLM_ERROR on a %i status', async (status) => {
+    it.each([400, 401, 403, 404, 408, 429, 500, 501])(
+      'fails with LLM_ERROR on a %i status',
+      async (status) => {
+        server.handler = (_request, response) => {
+          replyJson(response, status, errorBody('something went wrong'));
+        };
+
+        const error = await failure(chat());
+
+        expect(error).toBeInstanceOf(LlmError);
+        expect((error as LlmError).code).toBe('LLM_ERROR');
+        expect((error as LlmError).message).toContain(String(status));
+        expect((error as LlmError).message).toContain('something went wrong');
+      },
+    );
+
+    it.each([502, 503, 504])('fails with LLM_UNAVAILABLE on a %i status', async (status) => {
       server.handler = (_request, response) => {
-        replyJson(response, status, errorBody('something went wrong'));
+        replyJson(response, status, errorBody('server busy, please try again'));
       };
 
       const error = await failure(chat());
 
       expect(error).toBeInstanceOf(LlmError);
-      expect((error as LlmError).code).toBe('LLM_ERROR');
+      expect((error as LlmError).code).toBe('LLM_UNAVAILABLE');
       expect((error as LlmError).message).toContain(String(status));
-      expect((error as LlmError).message).toContain('something went wrong');
+    });
+
+    it.each([
+      ['Ollama', errorBody("model 'nope:1b' not found", 'not_found_error')],
+      ['vLLM', errorBody('The model `nope` does not exist.', 'NotFoundError')],
+      ['Ollama, in its own format', { error: "model 'nope:1b' not found" }],
+    ])('fails with LLM_MODEL_NOT_FOUND on a 404 about the model (%s)', async (_server, body) => {
+      server.handler = (_request, response) => {
+        replyJson(response, 404, body);
+      };
+
+      const error = await failure(chat());
+
+      expect(error).toBeInstanceOf(LlmError);
+      expect((error as LlmError).code).toBe('LLM_MODEL_NOT_FOUND');
+    });
+
+    it.each([
+      ['a bare page not found, as with a base URL without /v1', '404 page not found'],
+      ['an HTML page', '<html>Not Found</html>'],
+      ['a JSON that is not an error', '{"detail":"model"}'],
+      ['another resource', JSON.stringify(errorBody('route not found', 'not_found_error'))],
+    ])('does not take a 404 with %s for an unknown model', async (_label, body) => {
+      server.handler = (_request, response) => {
+        response.writeHead(404, { 'Content-Type': 'text/plain' });
+        response.end(body);
+      };
+
+      const error = await failure(chat());
+
+      expect((error as LlmError).code).toBe('LLM_ERROR');
     });
 
     it('keeps only the start of a very long error body', async () => {
@@ -400,16 +446,20 @@ describe('OpenAiCompatibleProvider.chatStream', () => {
   });
 
   describe('failures', () => {
-    it('fails with LLM_ERROR on an error status, before any text', async () => {
+    it.each([
+      [404, errorBody("model 'nope' not found", 'not_found_error'), 'LLM_MODEL_NOT_FOUND'],
+      [503, { error: 'server busy, please try again' }, 'LLM_UNAVAILABLE'],
+      [500, errorBody('model runner has unexpectedly stopped'), 'LLM_ERROR'],
+    ])('fails on a %i status, before any text', async (status, body, code) => {
       server.handler = (_request, response) => {
-        replyJson(response, 404, errorBody("model 'nope' not found", 'not_found_error'));
+        replyJson(response, status, body);
       };
 
       const error = await failure(stream());
 
       expect(error).toBeInstanceOf(LlmError);
-      expect((error as LlmError).code).toBe('LLM_ERROR');
-      expect((error as LlmError).message).toContain('404');
+      expect((error as LlmError).code).toBe(code);
+      expect((error as LlmError).message).toContain(String(status));
     });
 
     it('fails when the stream stops before [DONE], after the text it did send', async () => {
