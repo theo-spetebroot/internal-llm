@@ -388,10 +388,9 @@ describe('OpenAiCompatibleProvider.chatStream', () => {
       expect((await stream()).usage).toBeUndefined();
     });
 
-    it('skips the chunks without text: the role, the end, a reasoning', async () => {
+    it('skips the chunks without text: the role, the end', async () => {
       replyStream(
         sseEvent({ choices: [{ delta: { role: 'assistant', content: '' } }] }) +
-          sseEvent({ choices: [{ delta: { reasoning: 'Let me think…' } }] }) +
           deltaEvent('Hello') +
           sseEvent({ choices: [{ delta: { content: null } }] }) +
           finishEvent() +
@@ -400,6 +399,34 @@ describe('OpenAiCompatibleProvider.chatStream', () => {
       );
 
       expect((await stream()).pieces).toEqual(['Hello']);
+    });
+
+    it.each(['reasoning', 'reasoning_content'])(
+      'turns a chunk with %s into an empty piece, a sign of life, and keeps its text out',
+      async (field) => {
+        replyStream(
+          sseEvent({ choices: [{ delta: { [field]: 'Let me think…' } }] }) +
+            sseEvent({ choices: [{ delta: { [field]: ' about it.' } }] }) +
+            deltaEvent('Hello') +
+            finishEvent() +
+            SSE_DONE,
+        );
+
+        const { pieces } = await stream();
+
+        expect(pieces).toEqual(['', '', 'Hello']);
+      },
+    );
+
+    it('fails on an answer made only of reasoning', async () => {
+      replyStream(
+        sseEvent({ choices: [{ delta: { reasoning: 'Hmm…' } }] }) + finishEvent() + SSE_DONE,
+      );
+
+      const error = await failure(stream());
+
+      expect((error as LlmError).code).toBe('LLM_ERROR');
+      expect((error as LlmError).message).toContain('empty answer');
     });
 
     it.each([1, 2, 3, 7, 64])(

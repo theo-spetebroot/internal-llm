@@ -46,7 +46,18 @@ const completionSchema = z.object({
  */
 const streamChunkSchema = z.object({
   choices: z
-    .array(z.object({ delta: z.object({ content: z.string().nullish() }).optional() }))
+    .array(
+      z.object({
+        delta: z
+          .object({
+            content: z.string().nullish(),
+            // Where servers put the reasoning: `reasoning` (Ollama) or `reasoning_content`.
+            reasoning: z.string().nullish(),
+            reasoning_content: z.string().nullish(),
+          })
+          .optional(),
+      }),
+    )
     .default([]),
   usage: usageSchema.nullish().catch(undefined),
   error: z.unknown().optional(),
@@ -98,7 +109,8 @@ export class OpenAiCompatibleProvider implements LlmProvider {
 
   /**
    * Streams the answer: yields the text of each chunk as it arrives and returns the usage from
-   * the last chunk, if the server sent one. A stream that stops before `[DONE]` (the server
+   * the last chunk, if the server sent one. While the model reasons, yields empty pieces as
+   * signs of life (see `LlmProvider.chatStream`). A stream that stops before `[DONE]` (the server
    * died, the proxy cut it) is an error, not a shorter answer.
    */
   async *chatStream(
@@ -119,10 +131,14 @@ export class OpenAiCompatibleProvider implements LlmProvider {
         break;
       }
       const chunk = parseStreamChunk(data);
-      const text = chunk.choices[0]?.delta?.content;
-      if (text !== undefined && text !== null && text !== '') {
+      const delta = chunk.choices[0]?.delta;
+      if (delta?.content) {
         answered = true;
-        yield text;
+        yield delta.content;
+      } else if (delta?.reasoning || delta?.reasoning_content) {
+        // The reasoning is not kept, but it shows the model is working: an empty piece tells
+        // the caller not to take the silence for a stall.
+        yield '';
       }
       if (chunk.usage) usage = toLlmUsage(chunk.usage);
     }
