@@ -153,17 +153,30 @@ describe('Message rate limit (e2e)', () => {
     await send('back again').expect(200);
   });
 
-  it('lets exactly the limit through when messages arrive at the same time', async () => {
+  it('counts only the message that starts a generation when several arrive at the same time', async () => {
+    // A user has one answer at a time: of messages sent together in several conversations, one
+    // starts a generation (and takes a slot), the others are refused with 409 and take none.
+    let release: () => void = () => undefined;
+    provider.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const conversations = await Promise.all(
       Array.from({ length: 8 }, () => createConversation(alice)),
     );
+    const responses = Promise.all(conversations.map((id) => send('at once', alice, id)));
+    await vi.waitFor(() => {
+      expect(provider.calls).toBe(1);
+    });
+    release();
 
-    const responses = await Promise.all(conversations.map((id) => send('at once', alice, id)));
+    const statuses = (await responses).map((response) => response.status);
 
-    const statuses = responses.map((response) => response.status);
-    expect(statuses.filter((status) => status === 200)).toHaveLength(3);
-    expect(statuses.filter((status) => status === 429)).toHaveLength(5);
-    expect(provider.calls).toBe(3);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(1);
+    expect(statuses.filter((status) => status === 409)).toHaveLength(7);
+    expect(provider.calls).toBe(1);
+    // The slot of the message that went through is the only one used.
+    await sendTimes(2);
+    await send('one too many').expect(429);
   });
 
   describe('what takes no slot', () => {

@@ -34,6 +34,14 @@ export const CHAT_ERROR_CODES = [
 
 export type ChatErrorCode = (typeof CHAT_ERROR_CODES)[number];
 
+/**
+ * The `code` of the 409 that refuses a message: the conversation already has an answer being
+ * generated, or the user has one in another conversation. The web client words each one.
+ */
+export const CHAT_BUSY_CODES = ['CONVERSATION_BUSY', 'USER_BUSY'] as const;
+
+export type ChatBusyCode = (typeof CHAT_BUSY_CODES)[number];
+
 /** Generic, user-safe messages: provider error details are only logged. */
 export const CHAT_ERROR_MESSAGES: Record<ChatErrorCode, string> = {
   LLM_UNAVAILABLE: 'The language model server is unreachable',

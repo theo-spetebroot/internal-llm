@@ -263,6 +263,23 @@ a user can send, over a sliding window:
 - Same limit as the login one: the counters live in the memory of the API process, so with several
   instances each one would count on its own (see "Login rate limit").
 
+### One generation at a time per user
+
+The model server answers one request at a time (`OLLAMA_NUM_PARALLEL=1`): the others wait in its
+queue. So a user has at most one answer being generated, whatever the conversation, or one user
+starting answers in several conversations would make everyone else wait.
+
+- A message sent while the user has an answer in progress is refused with `409` before the stream
+  opens, nothing is saved and no generation starts. The body carries a `code`:
+  `CONVERSATION_BUSY` (the answer is in this conversation) or `USER_BUSY` (it is in another one).
+  The web client words each one and gives the message back to the composer.
+- The check comes after the `404` and before the rate limit: a `409` never uses a slot of the
+  message rate limit.
+- The lock is released when the answer ends, fails or is stopped (including when the browser
+  leaves), and when the rate limit refuses the message.
+- Other users are never blocked by it. Like the rate limits, the locks are in the memory of the
+  API process: with several instances each one would lock on its own.
+
 ### Client address behind the reverse proxy
 
 Behind Nginx the API only sees Nginx's address, which would make every client look the same.

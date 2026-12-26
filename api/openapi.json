@@ -325,7 +325,7 @@
             "description": "No such conversation for this user"
           },
           "409": {
-            "description": "An answer is already being generated"
+            "description": "An answer is already being generated, in this conversation (`code`: `CONVERSATION_BUSY`) or in another conversation of the same user (`USER_BUSY`: the model server answers one request at a time). Nothing is saved and no generation starts."
           },
           "429": {
             "description": "Too many messages from this user; the Retry-After header gives the number of seconds to wait. Nothing is saved and no generation starts."

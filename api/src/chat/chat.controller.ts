@@ -27,6 +27,7 @@ import { ConversationsService } from '../conversations/conversations.service.js'
 import type { UserDto } from '../users/users.schemas.js';
 import {
   CHAT_ERROR_MESSAGES,
+  type ChatBusyCode,
   chatEventSchema,
   type SendMessageInput,
   sendMessageDocSchema,
@@ -34,6 +35,7 @@ import {
 import { ChatService } from './chat.service.js';
 import { ConversationLocks } from './conversation-locks.js';
 import { MessageRateLimiter } from './message-rate-limiter.js';
+import { UserGenerationLocks } from './user-generation-locks.js';
 import { SendMessagePipe } from './send-message.pipe.js';
 import { SseWriter } from './sse-writer.js';
 
@@ -48,6 +50,7 @@ export class ChatController {
     private readonly conversations: ConversationsService,
     private readonly chat: ChatService,
     private readonly locks: ConversationLocks,
+    private readonly userLocks: UserGenerationLocks,
     private readonly messageRateLimiter: MessageRateLimiter,
   ) {}
 
@@ -63,7 +66,13 @@ export class ChatController {
   })
   @ZodResponse({ status: 400, description: 'Empty or too long message' })
   @ZodResponse({ status: 404, description: 'No such conversation for this user' })
-  @ZodResponse({ status: 409, description: 'An answer is already being generated' })
+  @ZodResponse({
+    status: 409,
+    description:
+      'An answer is already being generated, in this conversation (`code`: `CONVERSATION_BUSY`) ' +
+      'or in another conversation of the same user (`USER_BUSY`: the model server answers one ' +
+      'request at a time). Nothing is saved and no generation starts.',
+  })
   @ZodResponse({
     status: 429,
     description:
@@ -79,13 +88,18 @@ export class ChatController {
     // Before the stream opens, failures are regular JSON errors (404, 409, 429).
     await this.conversations.findOwned(user.id, conversationId);
     if (!this.locks.tryAcquire(conversationId)) {
-      throw new ConflictException('An answer is already being generated for this conversation');
+      throw busy('CONVERSATION_BUSY', 'An answer is already being generated for this conversation');
+    }
+    if (!this.userLocks.tryAcquire(user.id)) {
+      this.locks.release(conversationId);
+      throw busy('USER_BUSY', 'An answer is already being generated in another conversation');
     }
     // Only a message that would start a generation takes a slot: not one for a conversation
     // that is not the user's (404) or that is already answering (409).
     const limit = this.messageRateLimiter.tryAcquire(user.id);
     if (!limit.allowed) {
       this.locks.release(conversationId);
+      this.userLocks.release(user.id);
       this.logger.warn(`Message rate limit reached for user ${user.id}`);
       response.setHeader('Retry-After', String(limit.retryAfterSeconds));
       throw new HttpException('Too many messages', HttpStatus.TOO_MANY_REQUESTS);
@@ -125,6 +139,12 @@ export class ChatController {
     } finally {
       sse.close();
       this.locks.release(conversationId);
+      this.userLocks.release(user.id);
     }
   }
+}
+
+/** A 409 that says which lock refused, so that the client can word the reason. */
+function busy(code: ChatBusyCode, message: string): ConflictException {
+  return new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 }
