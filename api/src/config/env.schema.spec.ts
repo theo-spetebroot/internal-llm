@@ -111,6 +111,23 @@ describe('message rate limit settings', () => {
   );
 });
 
+describe('LLM_CONTEXT_TOKENS', () => {
+  const parse = (value?: string) =>
+    envSchema.safeParse(value === undefined ? minimal : { ...minimal, LLM_CONTEXT_TOKENS: value });
+
+  it('defaults to 16384 tokens', () => {
+    expect(parse().data?.LLM_CONTEXT_TOKENS).toBe(16_384);
+  });
+
+  it('reads a number of tokens, given as a string like any environment variable', () => {
+    expect(parse('8192').data?.LLM_CONTEXT_TOKENS).toBe(8192);
+  });
+
+  it.each(['0', '255', '-1', '1.5', 'big'])('refuses %s', (value) => {
+    expect(parse(value).success).toBe(false);
+  });
+});
+
 describe('LLM timeouts', () => {
   const parse = (env: Record<string, string>) => envSchema.safeParse({ ...minimal, ...env });
 

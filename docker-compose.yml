@@ -69,6 +69,7 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       # No colon: an empty value is kept, and means "send no reasoning_effort".
       LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT-none}
+      LLM_CONTEXT_TOKENS: ${LLM_CONTEXT_TOKENS:-16384}
       LLM_STREAM: ${LLM_STREAM:-true}
       LLM_FIRST_TOKEN_TIMEOUT_MS: ${LLM_FIRST_TOKEN_TIMEOUT_MS:-180000}
       LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-60000}
