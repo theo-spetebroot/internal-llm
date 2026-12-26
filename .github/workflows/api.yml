@@ -31,6 +31,8 @@ jobs:
             api:
               - 'api/**'
               - '.github/workflows/api.yml'
+              - '.github/scripts/**'
+              - '.github/audit-exceptions.json'
 
   checks:
     name: Lint, test, contract
@@ -84,6 +86,25 @@ jobs:
             exit 1
           }
 
+  audit:
+    name: Dependency audit
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: api/.nvmrc
+      - name: Test the audit script
+        run: node --test ".github/scripts/*.test.mjs"
+      # Fails on high and critical advisories that are not accepted in .github/audit-exceptions.json.
+      # Reads the lockfile: no install needed.
+      - name: Audit the dependencies
+        working-directory: api
+        run: node ../.github/scripts/npm-audit.mjs api
+
   docker:
     name: Docker image
     needs: changes
@@ -93,11 +114,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # `load` puts the images in the Docker daemon, where the scan reads them.
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: api
           push: false
+          load: true
+          tags: internal-llm-api:scan
           cache-from: type=gha,scope=api
           cache-to: type=gha,scope=api,mode=max
       # Shares its stages with the image above, which is built first and exports them.
@@ -107,12 +131,30 @@ jobs:
           context: api
           target: migrate
           push: false
+          load: true
+          tags: internal-llm-migrate:scan
           cache-from: type=gha,scope=api
+      - name: Scan the API image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: internal-llm-api:scan
+          severity: HIGH,CRITICAL
+          # Only what can be fixed: an unfixed vulnerability is not something a rebuild solves.
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Scan the migrate image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: internal-llm-migrate:scan
+          severity: HIGH,CRITICAL
+          # Only what can be fixed: an unfixed vulnerability is not something a rebuild solves.
+          ignore-unfixed: true
+          exit-code: '1'
 
   # Single, stable check to require in the branch protection of main.
   status:
     name: API CI
-    needs: [changes, checks, docker]
+    needs: [changes, checks, audit, docker]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -120,8 +162,9 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           CHECKS: ${{ needs.checks.result }}
+          AUDIT: ${{ needs.audit.result }}
           DOCKER: ${{ needs.docker.result }}
         run: |
-          echo "changes: $CHANGES, checks: $CHECKS, docker: $DOCKER"
+          echo "changes: $CHANGES, checks: $CHECKS, audit: $AUDIT, docker: $DOCKER"
           ok() { [ "$1" = "success" ] || [ "$1" = "skipped" ]; }
-          [ "$CHANGES" = "success" ] && ok "$CHECKS" && ok "$DOCKER"
+          [ "$CHANGES" = "success" ] && ok "$CHECKS" && ok "$AUDIT" && ok "$DOCKER"

@@ -467,16 +467,63 @@ docker compose logs -f api
 Each override lives in the `overrides` field of the project's `package.json` and must be
 re-evaluated (and removed if possible) whenever the parent dependency is upgraded.
 
-| Project | Package                                 | Forced to                  | Why                                                                                                                                                                                                                                                                   |
-| ------- | --------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api`   | `effect`                                | `3.22.5`                   | `prisma@7.10.1` (through `@prisma/config`) pins `effect@3.20.0`, affected by a high-severity ReDoS ([GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw)). `3.22.5` is a patched release of the same major. Remove when Prisma ships a fixed pin. |
-| `web`   | `typescript` (for `openapi-typescript`) | the project's `typescript` | `openapi-typescript@7.13.0` declares a `typescript@^5` peer dependency, while the project uses TypeScript 6 (same compiler API). It generates `src/api/schema.d.ts`, whose freshness CI checks. Remove when openapi-typescript accepts TypeScript 6.                  |
+| Project | Package                                 | Forced to                  | Why                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------- | --------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api`   | `effect`                                | `3.22.5`                   | `prisma@7.10.1` (through `@prisma/config`) pins `effect@3.20.0`, affected by a high-severity ReDoS ([GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw)). `3.22.5` is a patched release of the same major. Remove when Prisma ships a fixed pin.                                                                                                                                                       |
+| `api`   | `mysql2`                                | `3.25.0`                   | `prisma@7.10.1` pins `mysql2@3.24.4`, affected by a high-severity SQL injection under the `NO_BACKSLASH_ESCAPES` mode of a MySQL server ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)). The project only talks to PostgreSQL, so the code is never reached, but an override is simpler than a permanent exception. `3.25.0` is the first patched release. Remove when Prisma ships a fixed pin. |
+| `web`   | `typescript` (for `openapi-typescript`) | the project's `typescript` | `openapi-typescript@7.13.0` declares a `typescript@^5` peer dependency, while the project uses TypeScript 6 (same compiler API). It generates `src/api/schema.d.ts`, whose freshness CI checks. Remove when openapi-typescript accepts TypeScript 6.                                                                                                                                                                        |
 
 Accepted advisories (not overridden):
 
-| Project | Package                            | Advisory                                                                                  | Why it is accepted                                                                                                                                                                                     |
-| ------- | ---------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `api`   | `minimatch@9.0.9` (via `@swc/cli`) | Moderate ReDoS ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)) | Dev-only tool (dev server build). It only matches the project's own glob patterns, never user input. No patched 9.x exists and `@swc/cli` requires `^9`, so forcing a new major could break the build. |
+| Project | Package                            | Advisory                                                                                                                                                                                     | Why it is accepted                                                                                                                                                                                     |
+| ------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `api`   | `minimatch@9.0.9` (via `@swc/cli`) | Moderate ReDoS ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)), moderate escaping flaw ([GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)) | Dev-only tool (dev server build). It only matches the project's own glob patterns, never user input. No patched 9.x exists and `@swc/cli` requires `^9`, so forcing a new major could break the build. |
+
+### Automated checks
+
+**`npm audit`.** The _Dependency audit_ job of the API and Web workflows runs
+`.github/scripts/npm-audit.mjs` on the lockfile (production and development dependencies). It
+fails on **high and critical** advisories; moderate and low ones are listed in the log but never
+block, which is why the moderate `minimatch` advisories above need no exception.
+
+- To accept an advisory that cannot be fixed, add it to `.github/audit-exceptions.json`, under
+  the project's name, with the reason (at least a sentence; the script refuses anything shorter):
+
+  ```json
+  {
+    "api": [{ "id": "GHSA-xxxx-xxxx-xxxx", "reason": "Dev-only tool, never fed untrusted input." }],
+    "web": []
+  }
+  ```
+
+  Both lists are empty today: every high or critical advisory found so far could be fixed, by a
+  lockfile update or an override (table above). An exception that no longer matches an advisory
+  is flagged by a warning, so that it gets removed.
+
+- A new advisory can turn the job red on a pull request that did not touch the dependencies. The
+  job only runs when `api/`, `web/` or the audit files change, and it is not scheduled: nothing
+  checks a branch that nobody touches. The weekly Dependabot updates (below) keep the lockfiles
+  moving in the meantime.
+
+**Image scan.** The _Docker image_ jobs of the API and Web workflows scan the three images
+(`api`, `migrate`, `web`) with [Trivy](https://trivy.dev/), the action being pinned on a commit
+hash. They fail on **fixed** HIGH and CRITICAL vulnerabilities, operating system packages and
+libraries alike; a vulnerability with no fix yet is ignored, as a rebuild cannot solve it.
+
+- The Node base image is an exact tag. A red scan on a pull request usually means Debian
+  published a fix after that tag was built: bump the tag (Dependabot proposes it weekly).
+- The Nginx image is only rebuilt with each Nginx release, so the `runtime` stage of
+  `web/Dockerfile` runs `apt-get upgrade` itself. A cached layer would replay an old upgrade, so
+  the web build of the CI and the publish workflow build that stage with `no-cache-filter`.
+- To run the same scan locally: `docker build -t internal-llm-api api`, then
+  `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.70.0 image
+--severity HIGH,CRITICAL --ignore-unfixed internal-llm-api`.
+
+**Dependabot.** `.github/dependabot.yml` opens update pull requests every Monday for the npm
+packages of `api` and `web`, the GitHub Actions (pinned on hashes, which Dependabot keeps
+updating with their version comment), the Dockerfile base images and the PostgreSQL images of the
+Compose files. Minor and patch updates of one ecosystem come in a single pull request; a major
+update is always on its own. The milestone is not a Dependabot setting: set it when merging.
 
 ### npm install scripts
 
