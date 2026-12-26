@@ -111,6 +111,88 @@ describe('message rate limit settings', () => {
   );
 });
 
+describe('openai-compatible provider settings', () => {
+  const provider = { LLM_PROVIDER: 'openai-compatible' };
+  const complete = {
+    ...minimal,
+    ...provider,
+    LLM_BASE_URL: 'http://localhost:11435/v1',
+    LLM_MODEL: 'qwen3.5:35b',
+  };
+
+  it('accepts the provider with its base URL and model, the API key being optional', () => {
+    const { data, success } = envSchema.safeParse(complete);
+
+    expect(success).toBe(true);
+    expect(data).toMatchObject({
+      LLM_PROVIDER: 'openai-compatible',
+      LLM_BASE_URL: 'http://localhost:11435/v1',
+      LLM_MODEL: 'qwen3.5:35b',
+    });
+    expect(data?.LLM_API_KEY).toBeUndefined();
+  });
+
+  it.each(['LLM_BASE_URL', 'LLM_MODEL'])('requires %s with the provider', (name) => {
+    for (const value of [undefined, '', '   ']) {
+      const result = envSchema.safeParse({ ...complete, [name]: value });
+
+      expect(result.success, `${name}=${JSON.stringify(value)}`).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.path.join('.'))).toContain(name);
+    }
+  });
+
+  it('does not require them with the mock, and counts an empty value as not set', () => {
+    const { data, success } = envSchema.safeParse({
+      ...minimal,
+      LLM_PROVIDER: 'mock',
+      LLM_BASE_URL: '',
+      LLM_MODEL: '',
+      LLM_API_KEY: '',
+    });
+
+    expect(success).toBe(true);
+    expect(data).toMatchObject({
+      LLM_BASE_URL: undefined,
+      LLM_MODEL: undefined,
+      LLM_API_KEY: undefined,
+    });
+  });
+
+  it.each(['localhost:11434/v1', 'ftp://host/v1', 'not a url'])(
+    'refuses %s as a base URL',
+    (url) => {
+      expect(envSchema.safeParse({ ...complete, LLM_BASE_URL: url }).success).toBe(false);
+    },
+  );
+
+  it('keeps the API key, trimmed', () => {
+    expect(envSchema.safeParse({ ...complete, LLM_API_KEY: ' key ' }).data?.LLM_API_KEY).toBe(
+      'key',
+    );
+  });
+
+  it.each([
+    [undefined, 'none'],
+    ['none', 'none'],
+    ['high', 'high'],
+    ['', undefined],
+  ])('reads LLM_REASONING_EFFORT=%s as %s', (value, expected) => {
+    const env = value === undefined ? complete : { ...complete, LLM_REASONING_EFFORT: value };
+
+    expect(envSchema.safeParse(env).data?.LLM_REASONING_EFFORT).toBe(expected);
+  });
+
+  it('refuses an unknown reasoning effort', () => {
+    expect(envSchema.safeParse({ ...complete, LLM_REASONING_EFFORT: 'extreme' }).success).toBe(
+      false,
+    );
+  });
+
+  it('still refuses an unknown provider', () => {
+    expect(envSchema.safeParse({ ...minimal, LLM_PROVIDER: 'nope' }).success).toBe(false);
+  });
+});
+
 describe('api/.env.example', () => {
   it('lists exactly the variables of the env schema, plus the test-only ones', () => {
     expect(Object.keys(example).sort()).toEqual(

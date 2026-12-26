@@ -1,0 +1,120 @@
+import { z } from 'zod';
+
+import { LlmError } from '../llm.errors.js';
+import type {
+  LlmChatResult,
+  LlmMessage,
+  LlmProvider,
+  LlmRequestOptions,
+  LlmUsage,
+} from '../llm.types.js';
+
+export interface OpenAiCompatibleOptions {
+  /** Base URL of the API, `/v1` included, for example `http://localhost:11434/v1`. */
+  baseUrl: string;
+  model: string;
+  /** Sent as a bearer token when set; many servers (Ollama) need none. */
+  apiKey?: string | undefined;
+  /** Sent as `reasoning_effort` when set; left out of the request otherwise. */
+  reasoningEffort?: ReasoningEffort | undefined;
+}
+
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high';
+
+/** Longest part of an error body put in the message of the error (it is only ever logged). */
+const MAX_ERROR_DETAIL = 500;
+
+const usageSchema = z.object({
+  prompt_tokens: z.number().int().nonnegative(),
+  completion_tokens: z.number().int().nonnegative(),
+});
+
+/**
+ * Only what the provider reads of a reply; the rest (`id`, `system_fingerprint`, `timings`…) is
+ * dropped. The format is documented in docs/llm-server.md.
+ */
+const completionSchema = z.object({
+  choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })).min(1),
+  usage: usageSchema.nullish(),
+});
+
+export function toLlmUsage(usage: z.infer<typeof usageSchema>): LlmUsage {
+  return { promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens };
+}
+
+/**
+ * Provider for any server that implements the OpenAI chat completions API (Ollama, vLLM,
+ * llama.cpp, LM Studio…). See docs/llm-server.md for the exact format.
+ */
+export class OpenAiCompatibleProvider implements LlmProvider {
+  readonly name = 'openai-compatible';
+  private readonly url: string;
+
+  constructor(private readonly options: OpenAiCompatibleOptions) {
+    this.url = `${options.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  }
+
+  async chat(messages: LlmMessage[], { signal }: LlmRequestOptions): Promise<LlmChatResult> {
+    const response = await this.post(this.requestBody(messages, false), signal);
+
+    let json: unknown;
+    try {
+      json = await response.json();
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new LlmError('LLM_ERROR', 'The model server sent a reply that is not valid JSON', {
+        cause: error,
+      });
+    }
+    const parsed = completionSchema.safeParse(json);
+    const text = parsed.data?.choices[0]?.message.content;
+    if (!parsed.success) {
+      throw new LlmError('LLM_ERROR', 'The model server sent a reply of an unknown shape', {
+        cause: parsed.error,
+      });
+    }
+    if (text === undefined || text === null || text === '') {
+      throw new LlmError('LLM_ERROR', 'The model returned an empty answer');
+    }
+    return { text, usage: parsed.data.usage ? toLlmUsage(parsed.data.usage) : undefined };
+  }
+
+  /** The body of a request; `stream` tells whether the answer is wanted as server-sent events. */
+  protected requestBody(messages: LlmMessage[], stream: boolean): Record<string, unknown> {
+    return {
+      model: this.options.model,
+      messages,
+      stream,
+      ...(this.options.reasoningEffort === undefined
+        ? {}
+        : { reasoning_effort: this.options.reasoningEffort }),
+    };
+  }
+
+  /**
+   * Sends the request. Resolves with the response once the server answered with a success
+   * status; an error status becomes an `LlmError`, a connection failure is left as the
+   * `fetch` error (`LlmService` recognises it as `LLM_UNAVAILABLE`).
+   */
+  protected async post(body: Record<string, unknown>, signal: AbortSignal): Promise<Response> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (this.options.apiKey) headers['Authorization'] = `Bearer ${this.options.apiKey}`;
+
+    const response = await fetch(this.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!response.ok) throw await this.failure(response);
+    return response;
+  }
+
+  private async failure(response: Response): Promise<LlmError> {
+    const detail = (await response.text().catch(() => '')).slice(0, MAX_ERROR_DETAIL);
+    return new LlmError(
+      'LLM_ERROR',
+      `The model server answered ${String(response.status)}${detail === '' ? '' : `: ${detail}`}`,
+    );
+  }
+}

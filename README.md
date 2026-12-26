@@ -356,6 +356,33 @@ interrupted call (the caller left) is not a failure. It is not `outcomes.error.r
 errors only (timeouts have their own outcome) and covers the whole instance. An account's entry
 holds nothing but its email, its display name and these figures: no id, role or password data.
 
+## LLM provider
+
+`LLM_PROVIDER` selects what answers. `mock` (the default) streams a fake answer without any model
+server. `openai-compatible` talks to a server that implements the OpenAI chat completions API:
+Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples to replay, is in
+[docs/llm-server.md](docs/llm-server.md).
+
+| Variable               | Default | Meaning                                                                                          |
+| ---------------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `LLM_PROVIDER`         | `mock`  | `mock` or `openai-compatible`                                                                    |
+| `LLM_BASE_URL`         | -       | Required with `openai-compatible`. Includes the prefix: `http://host:11434/v1`                   |
+| `LLM_MODEL`            | -       | Required with `openai-compatible`: the model name the server knows                               |
+| `LLM_API_KEY`          | -       | Optional bearer token; left out of the request when empty                                        |
+| `LLM_REASONING_EFFORT` | `none`  | `reasoning_effort` sent to the server: `none`, `low`, `medium`, `high`, or empty to send nothing |
+
+- The API refuses to start with `LLM_PROVIDER=openai-compatible` and no `LLM_BASE_URL` or
+  `LLM_MODEL`. Nothing falls back to the mock when the server is down: the user gets an error
+  message, and switching back is changing `LLM_PROVIDER`.
+- Reasoning models (Qwen…) think before they answer, by default: a plain greeting took 2427 tokens
+  and 47 s, against 0.45 s with `reasoning_effort: "none"`, which is what the API sends unless
+  `LLM_REASONING_EFFORT` says otherwise. Whatever the setting, the reasoning the server returns is
+  ignored: it is not stored, not sent back in the history and not shown.
+- Answers are not streamed yet with this provider (the whole answer arrives at once), whatever
+  `LLM_STREAM` says.
+- The token usage the server reports is stored as is (`tokensEstimated = false`); without it the
+  figures are estimated.
+
 ## Local development
 
 Prerequisites: Node 24 (see `.nvmrc`), Docker. Only PostgreSQL runs in a container; the API and
@@ -491,7 +518,12 @@ block, which is why the moderate `minimatch` advisories above need no exception.
 
   ```json
   {
-    "api": [{ "id": "GHSA-xxxx-xxxx-xxxx", "reason": "Dev-only tool, never fed untrusted input." }],
+    "api": [
+      {
+        "id": "GHSA-xxxx-xxxx-xxxx",
+        "reason": "Dev-only tool, never fed untrusted input."
+      }
+    ],
     "web": []
   }
   ```
