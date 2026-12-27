@@ -107,7 +107,7 @@ export class ChatController {
     });
 
     try {
-      await this.chat.fitMessage(conversationId, input.content);
+      const fitted = await this.chat.fitMessage(conversationId, input.content);
       // Only a message that would start a generation takes a slot: not one for a conversation
       // that is not the user's (404) or that is already answering (409), nor one that the model
       // could not read (400).
@@ -118,9 +118,10 @@ export class ChatController {
         throw new HttpException('Too many messages', HttpStatus.TOO_MANY_REQUESTS);
       }
 
-      const { conversation, userMessage, history } = await this.chat.saveUserMessage(
+      const { conversation, userMessage } = await this.chat.saveUserMessage(
         conversationId,
         input.content,
+        fitted,
       );
       sse.open();
       sse.send({ type: 'start', conversation, userMessage });
@@ -128,7 +129,7 @@ export class ChatController {
       for await (const event of this.chat.answer(
         user.id,
         conversationId,
-        history,
+        fitted.messages,
         clientGone.signal,
       )) {
         sse.send(event);

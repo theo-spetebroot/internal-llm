@@ -78,6 +78,11 @@ model Message {
   completionTokens Int?     @map("completion_tokens")
   tokensEstimated  Boolean? @map("tokens_estimated")
 
+  // On a user message: how many messages, from the start of the conversation, were left out of
+  // the prompt sent to answer it because they did not fit in the context window. NULL on the
+  // other roles, and on the messages saved before this column existed.
+  excludedMessages Int? @map("excluded_messages")
+
   // Serves "messages of a conversation in chronological order".
   @@index([conversationId, createdAt])
   @@map("messages")
