@@ -1,9 +1,43 @@
 # internal-llm
 
-Web chat interface for a self-hosted open-source LLM.
+[![API CI](https://github.com/theo-spetebroot/internal-llm/actions/workflows/api.yml/badge.svg?branch=main)](https://github.com/theo-spetebroot/internal-llm/actions/workflows/api.yml)
+[![Web CI](https://github.com/theo-spetebroot/internal-llm/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/theo-spetebroot/internal-llm/actions/workflows/web.yml)
+[![Docker CI](https://github.com/theo-spetebroot/internal-llm/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/theo-spetebroot/internal-llm/actions/workflows/docker.yml)
 
-> 🚧 Work in progress — the full documentation (architecture, getting started, configuration,
-> adding an LLM provider) lands with the end of milestone 1.
+A web chat for an open-source LLM you host yourself (Ollama, vLLM, llama.cpp…). It is made for a
+small private group, two to four people, who want a familiar chat interface without sending their
+conversations to a third-party service: accounts are created by an administrator, there is no
+public sign-up. It is also a portfolio project: a full-stack TypeScript app, with its tests, CI and
+Docker images.
+
+## Features
+
+- **Streamed answers** (server-sent events), with a stop button that keeps the partial answer.
+  An answer keeps streaming while you move to another conversation.
+- **Markdown answers** with syntax-highlighted code, both loaded on demand.
+- **Conversations** grouped by last activity, renamed and deleted; the history sent to the model
+  is trimmed to its context window.
+- **Any OpenAI-compatible model server** (Ollama, vLLM, llama.cpp, LM Studio…), or a built-in mock
+  to try the app without a model. Configurable system prompt, with a short default.
+- **Usage page**: requests, tokens and outcomes per day for each user, and an instance-wide view
+  for administrators.
+- **Accounts and isolation**: invitation-only accounts with user and admin roles, session in an
+  httpOnly cookie, and every user only ever reaches their own data.
+- **Hardening**: login and message rate limits, one generation at a time per user, security
+  headers, dependency audit and image scan in CI.
+- **Interface** in French, light, dark and system themes, usable from a phone.
+- **Typed end to end**: Zod schemas validate every input and generate the OpenAPI document, from
+  which the web client's types are generated.
+- **Self-hosting**: a Docker Compose stack (PostgreSQL, API, Nginx serving the web client), with
+  images published on GitHub Container Registry.
+
+## Stack
+
+| Part  | Technologies                                                                                                      |
+| ----- | ----------------------------------------------------------------------------------------------------------------- |
+| API   | Node.js 24, NestJS 12, Prisma 7, PostgreSQL 18, Zod (validation and OpenAPI), Vitest                              |
+| Web   | React 19, Vite, TypeScript, TanStack Query, React Router, Tailwind CSS 4, shadcn/ui, Vitest, Testing Library, MSW |
+| Infra | Docker Compose, Nginx, GitHub Actions, GitHub Container Registry, Dependabot                                      |
 
 ## Screenshots
 
