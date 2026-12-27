@@ -21,12 +21,14 @@ export function ActivityCharts({ stats }: { stats: UserStats }) {
     <section aria-label="Activité par jour" className="grid gap-3.5 md:grid-cols-2">
       <BarChart
         title="Requêtes par jour"
+        weeklyTitle="Requêtes par semaine"
         days={stats.daily}
         series={REQUESTS}
         unitOf={(count) => (count <= 1 ? 'requête' : 'requêtes')}
       />
       <BarChart
         title="Tokens par jour"
+        weeklyTitle="Tokens par semaine"
         days={stats.daily}
         series={TOKENS}
         unitOf={(count) => (count <= 1 ? 'token' : 'tokens')}
