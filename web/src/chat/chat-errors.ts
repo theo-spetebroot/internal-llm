@@ -18,6 +18,8 @@ export const SEND_FAILURE_MESSAGES: Record<Exclude<SendFailure, 'rate-limited'>,
   'user-busy':
     'Une réponse est déjà en cours de génération dans une autre de vos conversations. Attendez qu’elle se termine, ou arrêtez-la. Votre message n’a pas été envoyé.',
   invalid: 'Ce message est vide ou trop long.',
+  'exceeds-context':
+    'Ce message est trop long pour le modèle. Raccourcissez-le ou envoyez-le en plusieurs fois. Votre message n’a pas été envoyé.',
   'not-found': 'Cette conversation n’existe plus.',
   unreachable: 'Le serveur est injoignable. Votre message n’a pas été envoyé.',
   server: 'Le serveur a rencontré une erreur. Votre message n’a pas été envoyé.',

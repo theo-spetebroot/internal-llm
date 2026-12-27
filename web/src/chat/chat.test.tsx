@@ -211,6 +211,27 @@ describe('sending a message', () => {
     expect(screen.getAllByRole('article', { name: 'Votre message' })).toHaveLength(1);
   });
 
+  it.each([
+    [
+      { code: 'MESSAGE_EXCEEDS_CONTEXT' },
+      'Ce message est trop long pour le modèle. Raccourcissez-le ou envoyez-le en plusieurs fois.',
+    ],
+    [{}, 'Ce message est vide ou trop long.'],
+  ])('gives the draft back when the API answers 400 with %j', async (body, message) => {
+    const { user, conversation } = await openConversation();
+    server.use(
+      http.post(`/api/conversations/${conversation.id}/messages`, () =>
+        HttpResponse.json({ statusCode: 400, ...body }, { status: 400 }),
+      ),
+    );
+
+    await user.type(composer(), 'Mon message{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(composer()).toHaveValue('Mon message');
+    expect(screen.getAllByRole('article', { name: 'Votre message' })).toHaveLength(1);
+  });
+
   it('gives the draft back when the 409 has no JSON body at all', async () => {
     const { user, conversation } = await openConversation();
     server.use(
