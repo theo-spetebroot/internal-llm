@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -125,6 +125,73 @@ describe('sending a message', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('n’a pas pu être créée');
     expect(composer()).toHaveValue('Bonjour');
     expect(router.state.location.pathname).toBe('/');
+  });
+
+  it.each([
+    [
+      'too long for the model',
+      () => HttpResponse.json({ code: 'MESSAGE_EXCEEDS_CONTEXT' }, { status: 400 }),
+      'Ce message est trop long pour le modèle.',
+    ],
+    [
+      'over the rate limit',
+      () => new HttpResponse(null, { status: 429 }),
+      'Vous envoyez trop de messages.',
+    ],
+    [
+      'sent during another answer',
+      () => HttpResponse.json({ code: 'USER_BUSY' }, { status: 409 }),
+      'dans une autre de vos conversations',
+    ],
+    [
+      'met with a server error',
+      () => new HttpResponse(null, { status: 500 }),
+      'Le serveur a rencontré une erreur.',
+    ],
+    ['cut by the network', () => HttpResponse.error(), 'Le serveur est injoignable.'],
+  ])('keeps the first message of a new conversation when it is %s', async (_, refuse, reason) => {
+    server.use(http.post('/api/conversations/:id/messages', refuse));
+    const { user, router } = renderApp('/');
+    await screen.findByRole('heading', { name: 'Bonjour, Théo.' });
+
+    await user.type(composer(), 'Mon premier message{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+    expect(router.state.location.pathname).toMatch(/^\/c\/conversation-\d+$/);
+    expect(composer()).toHaveValue('Mon premier message');
+
+    // It can be sent again as it is.
+    server.resetHandlers();
+    await user.type(composer(), '{Enter}');
+    await waitFor(() => {
+      expect(screen.getByRole('article', { name: 'Réponse du modèle' })).toHaveTextContent(
+        /Réponse · \d{2}:\d{2}.*Réponse à : Mon premier message/,
+      );
+    });
+    expect(composer()).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('gives the draft back when the refusal arrives while another page is open', async () => {
+    const hold = deferred();
+    const { user, router, conversation } = await openConversation();
+    server.use(
+      http.post('/api/conversations/:id/messages', async () => {
+        await hold.promise;
+        return new HttpResponse(null, { status: 500 });
+      }),
+    );
+    await user.type(composer(), 'Mon message{Enter}');
+    await act(() => router.navigate('/'));
+    await screen.findByRole('heading', { name: 'Bonjour, Théo.' });
+
+    hold.resolve();
+    await act(() => router.navigate(`/c/${conversation.id}`));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Le serveur a rencontré une erreur.',
+    );
+    expect(composer()).toHaveValue('Mon message');
   });
 
   it('goes to the next line with Shift+Enter and never sends an empty message', async () => {

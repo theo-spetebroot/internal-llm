@@ -21,11 +21,10 @@ export interface Exchange {
   /** The answer received so far. */
   answer: string;
   error: string | null;
+  /** On a failure, the text of the message when it was not saved: the page puts it back. */
+  unsent: string | null;
   controller: AbortController;
 }
-
-/** Whether the message ended up saved: when it did not, the caller restores the draft. */
-export type SendOutcome = 'saved' | 'not-saved';
 
 /**
  * Runs the send/stream exchanges of all conversations, outside of the React tree: an answer
@@ -55,8 +54,8 @@ export class ChatStore {
   }
 
   /** Sends a message and streams the answer into the cache. Resolves once the exchange ends. */
-  async send(conversationId: string, content: string): Promise<SendOutcome> {
-    if (this.isBusy(conversationId)) return 'not-saved';
+  async send(conversationId: string, content: string): Promise<void> {
+    if (this.isBusy(conversationId)) return;
 
     let exchange: Exchange = {
       status: 'sending',
@@ -64,14 +63,16 @@ export class ChatStore {
       userMessage: null,
       answer: '',
       error: null,
+      unsent: null,
       controller: new AbortController(),
     };
     const update = (patch: Partial<Exchange>) => {
       exchange = { ...exchange, ...patch };
       this.set(conversationId, exchange);
     };
-    const fail = (error: string) => {
-      update({ status: 'failed', error, userMessage: null, answer: '' });
+    const fail = (error: string, { saved }: { saved: boolean }) => {
+      const unsent = saved ? null : content;
+      update({ status: 'failed', error, unsent, userMessage: null, answer: '' });
     };
     update({});
 
@@ -83,14 +84,13 @@ export class ChatStore {
         // Stopped before the API answered: whether it saved the message is unknown.
         this.set(conversationId, undefined);
         void this.refresh();
-        return 'saved';
       } else {
         const failure = error instanceof SendMessageError ? error : undefined;
         const reason = failure?.reason ?? 'unreachable';
-        fail(describeSendFailure(reason, failure?.retryAfterSeconds));
+        fail(describeSendFailure(reason, failure?.retryAfterSeconds), { saved: false });
         if (reason === 'not-found') void this.refresh();
       }
-      return 'not-saved';
+      return;
     }
 
     try {
@@ -106,25 +106,23 @@ export class ChatStore {
           case 'done':
             this.settle(conversationId, exchange, event.assistantMessage);
             this.set(conversationId, undefined);
-            return 'saved';
+            return;
           case 'error':
             this.settle(conversationId, exchange, event.assistantMessage);
-            fail(CHAT_ERROR_MESSAGES[event.code]);
-            return 'saved';
+            fail(CHAT_ERROR_MESSAGES[event.code], { saved: true });
+            return;
         }
       }
       throw new Error('The answer stream ended before the last event');
     } catch {
       if (exchange.controller.signal.aborted) {
         this.keepStoppedAnswer(conversationId, exchange);
-        return 'saved';
+        return;
       }
       // Network failure or event outside the contract: what the API saved is unknown here,
       // so reload the conversation from it.
-      const saved = exchange.userMessage !== null;
-      fail(BROKEN_STREAM_MESSAGE);
+      fail(BROKEN_STREAM_MESSAGE, { saved: exchange.userMessage !== null });
       void this.refresh();
-      return saved ? 'saved' : 'not-saved';
     }
   }
 
