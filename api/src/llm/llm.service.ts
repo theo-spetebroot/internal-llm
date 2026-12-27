@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { LlmCallOutcome } from '../generated/prisma/enums.js';
 import { raceAbort } from './abort.utils.js';
+import { CONTEXT_FULL_RATIO } from './context-window.js';
 import { isFetchTimeout, isNetworkError, LlmError } from './llm.errors.js';
 import { type LlmCallRecord, LlmCallRecorder } from './llm-call.recorder.js';
 import type { LlmMessage, LlmProvider, LlmUsage, TokenUsage } from './llm.types.js';
@@ -38,9 +39,6 @@ export interface LlmCallContext {
   userId: string;
   conversationId: string;
 }
-
-/** Share of the context window from which the prompt is taken to have been truncated. */
-const CONTEXT_FULL_RATIO = 0.95;
 
 class LlmTimeoutSignal extends Error {}
 

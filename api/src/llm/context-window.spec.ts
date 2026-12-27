@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type ContextMessage,
   type ContextWindow,
   fitHistory,
   historyBudget,
@@ -99,5 +100,99 @@ describe('fitHistory', () => {
     const window = windowOf(MESSAGE_COST - 1);
     expect(() => fitHistory(conversation(1), window)).toThrow(MessageExceedsContextError);
     expect(() => fitHistory(conversation(5), window)).toThrow(MessageExceedsContextError);
+  });
+});
+
+describe('fitHistory, with the tokens reported by the model server', () => {
+  /** 100 tokens estimated per message. */
+  const text = (index: number) => String(index).padEnd(400, '.');
+  const OVERHEAD = MESSAGE_OVERHEAD_TOKENS;
+
+  /**
+   * Seven messages. The last answer (index 5) was generated from the messages `excluded` to 4,
+   * for a prompt of `promptTokens`.
+   */
+  function measured(
+    promptTokens: number,
+    { excluded = 0, estimated = false }: { excluded?: number | null; estimated?: boolean } = {},
+  ): ContextMessage[] {
+    const history: ContextMessage[] = conversation(7).map(({ role }, index) => ({
+      role,
+      content: text(index),
+    }));
+    history[4] = { role: 'user', content: text(4), excludedMessages: excluded };
+    history[5] = {
+      role: 'assistant',
+      content: text(5),
+      promptTokens,
+      tokensEstimated: estimated,
+    };
+    return history;
+  }
+
+  /** What `count` messages of 100 estimated tokens take when a real token is `ratio` estimates. */
+  const promptOf = (count: number, ratio: number) => count * (100 * ratio + OVERHEAD);
+  const excludedFrom = (history: ContextMessage[], budget: number) =>
+    fitHistory(history, windowOf(budget)).excludedMessages;
+
+  it('trusts a reported figure close to the estimate more than the default margin', () => {
+    // Measured messages cost 110 + 8, the two new ones 130 + 8.
+    const budget = 2 * (130 + OVERHEAD) + 5 * (110 + OVERHEAD);
+    expect(excludedFrom(measured(promptOf(5, 1)), budget)).toBe(0);
+    expect(excludedFrom(measured(promptOf(5, 1)), budget - 1)).toBe(2);
+    // Without the reported figure, the same conversation does not fit.
+    expect(excludedFrom(conversation(7), budget)).toBe(2);
+  });
+
+  it('counts more tokens when the server reported more than the estimate', () => {
+    // Ratio of 2, plus the margin: every message costs 220 + 8, the new ones too.
+    const budget = 7 * (220 + OVERHEAD);
+    expect(excludedFrom(measured(promptOf(5, 2)), budget)).toBe(0);
+    expect(excludedFrom(measured(promptOf(5, 2)), budget - 1)).toBe(2);
+  });
+
+  it('compares the figure with what had been sent, once the history was truncated', () => {
+    // The prompt held the messages 2 to 4 only. Compared with all five, the ratio would be 1.2.
+    const history = measured(promptOf(3, 2), { excluded: 2 });
+    expect(excludedFrom(history, 5 * (220 + OVERHEAD))).toBe(2);
+    expect(excludedFrom(history, 5 * (220 + OVERHEAD) - 1)).toBe(4);
+  });
+
+  it('includes the system prompt in the comparison', () => {
+    const history = measured(promptOf(6, 2));
+    const window = { ...windowOf(8 * (220 + OVERHEAD)), systemPrompt: 'x'.repeat(400) };
+    expect(fitHistory(history, window).excludedMessages).toBe(0);
+    const smaller = { ...window, contextTokens: window.contextTokens - 1 };
+    expect(fitHistory(history, smaller).excludedMessages).toBe(2);
+  });
+
+  it('never goes below the plain estimate', () => {
+    const budget = 2 * (130 + OVERHEAD) + 5 * (110 + OVERHEAD);
+    expect(excludedFrom(measured(7), budget)).toBe(0);
+    expect(excludedFrom(measured(7), budget - 1)).toBe(2);
+  });
+
+  it.each([
+    ['is an estimate', measured(promptOf(5, 3), { estimated: true })],
+    ['is about an unknown prompt', measured(promptOf(5, 3), { excluded: null })],
+    ['filled the context window', measured(1_000_000)],
+  ])('ignores a figure that %s', (_, history) => {
+    expect(excludedFrom(history, 7 * MESSAGE_COST)).toBe(0);
+    expect(excludedFrom(history, 7 * MESSAGE_COST - 1)).toBe(2);
+  });
+
+  it('uses an earlier figure when the last answer has none', () => {
+    const history = measured(promptOf(5, 2));
+    history.push(
+      { role: 'assistant', content: text(7), promptTokens: 1, tokensEstimated: true },
+      { role: 'user', content: text(8) },
+    );
+    expect(excludedFrom(history, 9 * (220 + OVERHEAD))).toBe(0);
+    expect(excludedFrom(history, 9 * (220 + OVERHEAD) - 1)).toBe(2);
+  });
+
+  it('sends the messages without the figures', () => {
+    const { messages } = fitHistory(measured(500), windowOf(10_000));
+    expect(messages[5]).toEqual({ role: 'assistant', content: text(5) });
   });
 });
