@@ -81,6 +81,13 @@ describe('SseWriter', () => {
     expect(response.writableEnded).toBe(true);
   });
 
+  it('leaves the response usable when closed without having been opened', () => {
+    const { response, asSse } = fakeResponse();
+    new SseWriter(asSse).close();
+
+    expect(response.writableEnded).toBe(false);
+  });
+
   it('drops writes once the client is gone', () => {
     const { response, chunks, asSse } = fakeResponse();
     const sse = new SseWriter(asSse);
