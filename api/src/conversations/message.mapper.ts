@@ -10,6 +10,7 @@ export const messageSelect = {
   promptTokens: true,
   completionTokens: true,
   tokensEstimated: true,
+  excludedMessages: true,
   createdAt: true,
 } as const;
 
@@ -35,6 +36,7 @@ interface MessageRow {
   promptTokens: number | null;
   completionTokens: number | null;
   tokensEstimated: boolean | null;
+  excludedMessages: number | null;
   createdAt: Date;
 }
 

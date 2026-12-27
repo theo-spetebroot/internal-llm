@@ -16,7 +16,7 @@ Docker images.
   An answer keeps streaming while you move to another conversation.
 - **Markdown answers** with syntax-highlighted code, both loaded on demand.
 - **Conversations** grouped by last activity, renamed and deleted; the history sent to the model
-  is trimmed to its context window.
+  is trimmed to its context window, and a line in the thread shows where it now starts.
 - **Any OpenAI-compatible model server** (Ollama, vLLM, llama.cpp, LM Studio…), or a built-in mock
   to try the app without a model. Configurable system prompt, with a short default.
 - **Usage page**: requests, tokens and outcomes per day for each user, and an instance-wide view
@@ -519,6 +519,9 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
   - The last message is always sent. When it does not fit alone, it is refused before anything is
     saved: 400 with the code `MESSAGE_EXCEEDS_CONTEXT`. A truncated history starts with a message
     of the user, never with an answer.
+  - Each user message keeps how many messages were left out when it was sent (`excludedMessages`).
+    From the `start` event, and after a reload, the web client shows "Les messages au-dessus ne
+    sont plus envoyés au modèle" at that point of the thread.
   - Tokens are estimated: 4 characters per token, which is low for French and for code, so with a
     margin of 30%. Once the server has reported the real `promptTokens` of an answer, the
     estimates of that conversation are corrected with it, and the margin drops to 10%.
