@@ -5,6 +5,7 @@ import { useParams } from 'react-router';
 import { useChatStore, useExchange } from '@/chat/chat-context';
 import type { Exchange } from '@/chat/chat-store';
 import { Composer } from '@/chat/Composer';
+import { messagesBefore } from '@/chat/exchange-messages';
 import { useStickToBottom } from '@/chat/use-stick-to-bottom';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/layout/PageHeader';
@@ -99,6 +100,9 @@ function ConversationView({ conversation }: { conversation: ConversationDetail }
   );
 
   const inProgress = exchange?.status === 'sending' || exchange?.status === 'streaming';
+  const messages = inProgress
+    ? messagesBefore(conversation.messages, exchange)
+    : conversation.messages;
   const isEmpty = conversation.messages.length === 0 && !inProgress;
 
   const send = (content: string) => {
@@ -154,8 +158,8 @@ function ConversationView({ conversation }: { conversation: ConversationDetail }
             </p>
           )}
           <MessageThread
-            messages={conversation.messages}
-            excluded={countExcluded(conversation.messages, exchange?.userMessage)}
+            messages={messages}
+            excluded={countExcluded(messages, exchange?.userMessage)}
           />
 
           {inProgress && (
