@@ -4,7 +4,7 @@ import { readChatEvents } from '@/api/chat-stream';
 import { conversationKeys, type Message } from '@/conversations/conversations-api';
 
 import { BROKEN_STREAM_MESSAGE, CHAT_ERROR_MESSAGES, describeSendFailure } from './chat-errors';
-import { appendMessages, upsertConversation } from './conversation-cache';
+import { cachedMessages, saveExchange, upsertConversation } from './conversation-cache';
 import { SendMessageError, openChatStream } from './send-message';
 
 /**
@@ -16,6 +16,8 @@ import { SendMessageError, openChatStream } from './send-message';
 export interface Exchange {
   status: 'sending' | 'streaming' | 'failed';
   userContent: string;
+  /** How many messages the conversation had when this one was posted. */
+  previousCount: number;
   /** The user message as saved (from the `start` event). */
   userMessage: Message | null;
   /** The answer received so far. */
@@ -60,6 +62,7 @@ export class ChatStore {
     let exchange: Exchange = {
       status: 'sending',
       userContent: content,
+      previousCount: cachedMessages(this.queryClient, conversationId)?.length ?? 0,
       userMessage: null,
       answer: '',
       error: null,
@@ -138,8 +141,7 @@ export class ChatStore {
 
   /** Moves the saved user message and answer (if any) of an exchange into the cache. */
   private settle(conversationId: string, exchange: Exchange, answer: Message | null): void {
-    const messages = [exchange.userMessage, answer].filter((message) => message !== null);
-    appendMessages(this.queryClient, conversationId, messages);
+    saveExchange(this.queryClient, conversationId, exchange, answer);
   }
 
   /**

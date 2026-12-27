@@ -1,11 +1,13 @@
 import { ChevronDown } from 'lucide-react';
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { type KeyboardEvent, useMemo, useRef, useState } from 'react';
 
+import { useElementWidth } from '@/lib/use-element-width';
 import { cn } from '@/lib/utils';
 
+import { chartLayout, type ChartPoint, groupByWeek, toPoints } from './chart-layout';
 import { barHeights } from './chart-scale';
 import type { DailyPoint } from './stats-api';
-import { formatCount, formatDay, formatLongDay } from './usage-format';
+import { formatCount, formatDay, formatDayRange, formatLongDay } from './usage-format';
 
 /** One stacked part of a bar (the first series is at the bottom). */
 export interface ChartSeries {
@@ -18,6 +20,8 @@ export interface ChartSeries {
 
 interface BarChartProps {
   title: string;
+  /** The title when there is not enough room for a bar per day. */
+  weeklyTitle: string;
   days: readonly DailyPoint[];
   series: readonly ChartSeries[];
   /** The unit after a count, agreed with it: "requête" / "requêtes". */
@@ -33,13 +37,35 @@ function tooltipShift(fraction: number): TooltipShift {
   return -50;
 }
 
+/** When a bar is: "28 nov.", or "22 nov. – 28 nov." for a week. */
+function formatPoint(point: ChartPoint): string {
+  return point.date === point.endDate
+    ? formatDay(point.date)
+    : formatDayRange(point.date, point.endDate);
+}
+
 /**
- * Daily bars drawn by hand (no charting library). One tab stop for the whole chart: the arrow
- * keys, Home and End move between the days, and each day is announced with its date and exact
+ * Daily bars drawn by hand (no charting library), or weekly ones when the days would be too thin
+ * to be seen. One tab stop for the whole chart: the arrow
+ * keys, Home and End move between the bars, and each one is announced with its date and exact
  * values. Hover and focus show a tooltip with the same text (Escape dismisses it). The same
  * figures are available as a table.
  */
-export function BarChart({ title, days, series, unitOf }: BarChartProps) {
+export function BarChart({
+  title: dailyTitle,
+  weeklyTitle,
+  days: allDays,
+  series,
+  unitOf,
+}: BarChartProps) {
+  const [plot, width] = useElementWidth<HTMLDivElement>();
+  const layout = chartLayout(allDays.length, width);
+  const weekly = layout === 'weekly';
+  const title = weekly ? weeklyTitle : dailyTitle;
+  const days = useMemo(
+    () => (weekly ? groupByWeek(allDays) : toPoints(allDays)),
+    [weekly, allDays],
+  );
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const [hovered, setHovered] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
@@ -68,7 +94,7 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
 
   const summary =
     first && last && maxDay
-      ? `${title}, du ${formatDay(first.date)} au ${formatDay(last.date)} : ${formatCount(grandTotal)} au total, maximum ${formatCount(max)} le ${formatDay(maxDay.date)}`
+      ? `${title}, du ${formatDay(first.date)} au ${formatDay(last.endDate)} : ${formatCount(grandTotal)} au total, maximum ${formatCount(max)} ${weekly ? 'la semaine du' : 'le'} ${formatDay(maxDay.date)}`
       : title;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
@@ -121,7 +147,9 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
               transform: `translate(${tooltipShift((activeIndex + 0.5) / days.length)}%, -100%)`,
             }}
           >
-            <div className="font-medium">{formatLongDay(activeDay.date)}</div>
+            <div className="font-medium">
+              {weekly ? `Semaine : ${formatPoint(activeDay)}` : formatLongDay(activeDay.date)}
+            </div>
             {stacked ? (
               <>
                 {series.map((part) => (
@@ -141,7 +169,14 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
           </div>
         )}
 
-        <div className="flex h-[120px] items-end gap-0.5 border-b border-rule bg-[linear-gradient(var(--rule)_1px,transparent_1px)] bg-[length:100%_33.3333%] md:h-[168px] md:gap-[3px]">
+        <div
+          ref={plot}
+          className={cn(
+            'flex h-[120px] items-end border-b border-rule bg-[linear-gradient(var(--rule)_1px,transparent_1px)] bg-[length:100%_33.3333%] md:h-[168px]',
+            // `gap-px` is DENSE_GAP_PX.
+            layout === 'dense' ? 'gap-px' : 'gap-0.5 md:gap-[3px]',
+          )}
+        >
           {days.map((day, index) => (
             <div
               key={day.date}
@@ -149,7 +184,7 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
                 refs.current[index] = element;
               }}
               role="img"
-              aria-label={`${formatDay(day.date)} : ${describe(day)}`}
+              aria-label={`${formatPoint(day)} : ${describe(day)}`}
               tabIndex={index === Math.min(tabStop, days.length - 1) ? 0 : -1}
               onMouseEnter={() => {
                 setDismissed(false);
@@ -170,7 +205,8 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
                 onKeyDown(event, index);
               }}
               className={cn(
-                'flex h-full min-w-0 flex-1 items-end rounded-[3px]',
+                'flex h-full min-w-0 flex-1 items-end',
+                layout === 'dense' ? 'rounded-[1px]' : 'rounded-[3px]',
                 activeIndex === index && 'bg-active',
               )}
             >
@@ -179,7 +215,10 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
               ) : (
                 <div
                   aria-hidden="true"
-                  className="flex min-h-0.5 w-full flex-col-reverse overflow-hidden rounded-t-[3px]"
+                  className={cn(
+                    'flex min-h-0.5 w-full flex-col-reverse overflow-hidden',
+                    layout === 'dense' ? 'rounded-t-[1px]' : 'rounded-t-[3px]',
+                  )}
                   style={{ height: `${heights[index] ?? 0}%` }}
                 >
                   {series.map((part, partIndex) => (
@@ -205,7 +244,7 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
         >
           <span>{formatDay(first.date)}</span>
           <span>{formatDay(middle.date)}</span>
-          <span>{formatDay(last.date)}</span>
+          <span>{formatDay(last.endDate)}</span>
         </div>
       )}
 
@@ -218,13 +257,13 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
             aria-hidden="true"
           />
         </summary>
-        <div className="mt-1 max-h-64 overflow-auto rounded-lg border border-rule">
+        <div className="relative mt-1 max-h-64 overflow-auto rounded-lg border border-rule">
           <table className="w-full border-collapse text-left text-[13px] tabular-nums">
             <caption className="sr-only">{title}</caption>
             <thead className="sticky top-0 bg-sidebar">
               <tr>
                 <th scope="col" className="px-3 py-2 text-xs font-semibold text-ink-2">
-                  Jour
+                  {weekly ? 'Semaine' : 'Jour'}
                 </th>
                 {series.map((part) => (
                   <th
@@ -246,7 +285,7 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
               {days.map((day) => (
                 <tr key={day.date} className="border-t border-rule">
                   <th scope="row" className="px-3 py-1.5 font-normal text-ink-2">
-                    {formatDay(day.date)}
+                    {formatPoint(day)}
                   </th>
                   {series.map((part) => (
                     <td key={part.id} className="px-3 py-1.5 text-right">

@@ -1,11 +1,11 @@
 import { render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { makeUserStats } from '@/test/stats-fixtures';
 
 import { ActivityCharts } from './ActivityCharts';
-import { formatCount, formatLongDay } from './usage-format';
+import { formatCount, formatDayRange, formatLongDay } from './usage-format';
 
 /** 22 to 28 November 2026. */
 const REQUESTS = [0, 3, 1, 12, 0, 5, 2];
@@ -198,5 +198,57 @@ describe('the data table', () => {
         .getAllByRole('cell')
         .map((cell) => cell.textContent),
     ).toEqual([formatCount(1200), formatCount(480), formatCount(1680)]);
+  });
+});
+
+describe('90 days', () => {
+  /** jsdom computes no layout: every element gets this width. */
+  function render90Days(width: number) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ width, height: 100 }),
+    );
+    const stats = makeUserStats({ days: 90, requestsPerDay: () => 2 });
+    render(<ActivityCharts stats={stats} />);
+    return { user: userEvent.setup(), stats };
+  }
+
+  it('have a bar per day when there is room', () => {
+    render90Days(440);
+    expect(within(requestsChart()).getAllByRole('img')).toHaveLength(90);
+  });
+
+  it('are grouped by week, and say so, when the bars would be too thin', async () => {
+    const { user } = render90Days(300);
+    const chart = screen.getByRole('group', { name: /^Requêtes par semaine/ });
+    expect(chart).toHaveAccessibleName(
+      'Requêtes par semaine, du 31 août au 28 nov. : 180 au total, maximum 14 la semaine du 6 sept.',
+    );
+    expect(screen.getByRole('heading', { name: 'Requêtes par semaine' })).toBeInTheDocument();
+    expect(screen.queryByText(/par jour/)).not.toBeInTheDocument();
+
+    const bars = within(chart).getAllByRole('img');
+    expect(bars).toHaveLength(13);
+    expect(bars.at(-1)).toHaveAccessibleName(
+      `${formatDayRange('2026-11-22', '2026-11-28')} : 14 requêtes`,
+    );
+
+    await user.tab();
+    expect(bars.at(-1)).toHaveFocus();
+    expect(screen.getByText(plain('Semaine : 22 nov. – 28 nov.'))).toBeInTheDocument();
+    await user.keyboard('{Home}');
+    expect(bars[0]).toHaveFocus();
+  });
+
+  it('are grouped in the table too', async () => {
+    const { user } = render90Days(300);
+    const chart = screen.getByRole('group', { name: /^Requêtes par semaine/ });
+    const figure = chart.closest('figure');
+    if (!figure) throw new Error('No figure');
+    await user.click(within(figure).getByText('Voir les données en tableau'));
+    const table = screen.getByRole('table', { name: 'Requêtes par semaine' });
+
+    expect(within(table).getAllByRole('row')).toHaveLength(14);
+    expect(within(table).getByRole('columnheader', { name: 'Semaine' })).toBeInTheDocument();
+    expect(within(table).getByRole('row', { name: /22 nov\./ })).toHaveTextContent('14');
   });
 });

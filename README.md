@@ -713,7 +713,8 @@ docker compose logs -f api
   (`/usage?periode=7&vue=instance`). The page is loaded on demand, and the charts are bars drawn
   by hand, with no charting library (about 7 kB gzipped for the whole page): each bar is
   reachable with the keyboard (arrow keys, Home, End), shows a tooltip with its date and exact
-  value on hover and focus, and each chart has a data table as a text alternative.
+  value on hover and focus, and each chart has a data table as a text alternative. Over 90 days,
+  the bars are grouped by week when there is not enough room for a visible bar per day.
 - **Tests**: Vitest + Testing Library against the real routes and providers, with an in-memory
   API mocked by MSW (`web/src/test/server.ts`), including the SSE stream and the stats routes.
 
