@@ -1,17 +1,12 @@
 import { readFileSync } from 'node:fs';
 
 /**
- * Sent first in every call when no other prompt is configured. Short on purpose: it is part of
- * the prompt of every message, so it costs context (about 100 tokens) each time.
+ * Sent first in every call when no other prompt is configured. Short and neutral on purpose: it is
+ * part of the prompt of every message, and how the model should behave is a choice of each
+ * instance, made with LLM_SYSTEM_PROMPT or LLM_SYSTEM_PROMPT_FILE.
  */
-export const DEFAULT_SYSTEM_PROMPT = [
-  'Tu es un assistant utile et précis.',
-  'Réponds dans la langue de l’utilisateur.',
-  'Quand tu n’es pas sûr, dis-le et nuance au lieu d’affirmer une certitude.',
-  'Ne prétends jamais avoir testé, exécuté ou vérifié ce que tu n’as pas pu vérifier.',
-  'N’utilise pas d’emojis.',
-  'Utilise le Markdown (listes, tableaux, blocs de code) quand il rend la réponse plus claire.',
-].join(' ');
+export const DEFAULT_SYSTEM_PROMPT =
+  'Tu es un assistant utile. Réponds dans la langue de l’utilisateur.';
 
 /**
  * Reads a system prompt from a file, trimmed. Throws, with the path in the message, when the

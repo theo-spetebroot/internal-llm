@@ -1,0 +1,13 @@
+# Personal settings of the Docker stack. Copy this file as docker-compose.override.yml, which is
+# not versioned: `docker compose` reads it on top of docker-compose.yml, with no option to add.
+#
+# This example gives the model your own system prompt, written in system-prompt.local.md (not
+# versioned either). Create that file first: Docker makes a directory in place of a missing one,
+# and the API then refuses to start. Leave LLM_SYSTEM_PROMPT empty in .env, for the same reason.
+# The file is read at start-up: after a change, run `docker compose restart api`.
+services:
+  api:
+    environment:
+      LLM_SYSTEM_PROMPT_FILE: /app/system-prompt.local.md
+    volumes:
+      - ./system-prompt.local.md:/app/system-prompt.local.md:ro

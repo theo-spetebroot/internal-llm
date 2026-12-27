@@ -30,3 +30,6 @@ CLAUDE.md
 
 # Personal notes (not versioned)
 *.local.md
+
+# Personal settings of the Docker stack (see docker-compose.override.example.yml)
+docker-compose.override.yml

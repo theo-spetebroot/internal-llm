@@ -450,24 +450,9 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
   `LLM_REASONING_EFFORT` says otherwise. Whatever the setting, the reasoning the server returns is
   ignored: it is not stored, not sent back in the history and not shown.
 - **System prompt.** Every call starts with a system prompt, never stored: `LLM_SYSTEM_PROMPT`,
-  or the content of the file `LLM_SYSTEM_PROMPT_FILE` (not both), or else a short default, in
-  French (`api/src/llm/system-prompt.ts`): a helpful and precise assistant that says when it is
-  unsure, never claims to have tested or checked what it could not, uses no emojis, answers in
-  the user's language and uses Markdown when it helps. The file is read when the API starts: a
-  missing, unreadable or empty file stops it, with the path in the message. The prompt is sent
-  with every message, so it costs context each time (the default is about 100 tokens). With
-  Docker, the path is inside the API container: mount the file there, for example in a
-  `docker-compose.override.yml`:
-
-  ```yaml
-  services:
-    api:
-      volumes:
-        - ./system-prompt.md:/app/system-prompt.md:ro
-  ```
-
-  and set `LLM_SYSTEM_PROMPT_FILE=/app/system-prompt.md` in `.env`.
-
+  or the content of the file `LLM_SYSTEM_PROMPT_FILE` (not both), or else a short and neutral
+  default, in French (`api/src/llm/system-prompt.ts`): a helpful assistant that answers in the
+  language of the user. See [Customise the system prompt](#customise-the-system-prompt).
 - With `LLM_STREAM=true` (the default) the answer is streamed: the text is relayed as the server
   produces it. With `false` the API waits for the whole answer.
 - The token usage the server reports is stored as is (`tokensEstimated = false`): when streaming
@@ -528,6 +513,36 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
   - The API logs how many messages were left out, and about how many tokens, never their text. It
     also logs a warning when the prompt tokens the server reports reach 95% of the window: the
     estimate was too low, or `LLM_CONTEXT_TOKENS` is wrong.
+
+### Customise the system prompt
+
+The default prompt is neutral. To choose how the model behaves (tone, format, what to do when it is
+unsure…), write your own in `system-prompt.local.md`, at the root of the repository: Git ignores
+`*.local.md`.
+
+- **Docker**: once the file exists, copy the example, then start the stack as usual. `docker compose` reads
+  `docker-compose.override.yml` by itself, and Git ignores it too. It mounts the file read-only in
+  the API container.
+
+  ```sh
+  cp docker-compose.override.example.yml docker-compose.override.yml
+  docker compose up -d
+  ```
+
+- **Development**: in `api/.env`, with a path relative to `api/`:
+
+  ```dotenv
+  LLM_SYSTEM_PROMPT_FILE=../system-prompt.local.md
+  ```
+
+Good to know:
+
+- Leave `LLM_SYSTEM_PROMPT` empty: the API refuses to start with both a text and a file.
+- The file is read when the API starts. After a change, run `docker compose restart api`, or start
+  the development server again. A missing, unreadable or empty file stops the API, with the path
+  in the message. With Docker, a missing file becomes an empty directory: delete it, then create
+  the file.
+- The prompt is sent with every message, so it costs context each time: keep it short.
 
 ## Connecting your LLM server
 

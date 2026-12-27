@@ -23,22 +23,10 @@ afterAll(() => {
 });
 
 describe('DEFAULT_SYSTEM_PROMPT', () => {
-  it('is in French and covers each rule', () => {
-    expect(DEFAULT_SYSTEM_PROMPT).toContain('assistant utile et précis');
-    expect(DEFAULT_SYSTEM_PROMPT).toContain('langue de l’utilisateur');
-    expect(DEFAULT_SYSTEM_PROMPT).toContain('n’es pas sûr');
-    expect(DEFAULT_SYSTEM_PROMPT).toContain('vérifié');
-    expect(DEFAULT_SYSTEM_PROMPT).toContain('emojis');
-    expect(DEFAULT_SYSTEM_PROMPT).toContain('Markdown');
-  });
-
-  it('stays short, since every message carries it', () => {
-    // About 4 characters per token: under 150 tokens.
-    expect(DEFAULT_SYSTEM_PROMPT.length).toBeLessThan(600);
-  });
-
-  it('has no emoji itself', () => {
-    expect(DEFAULT_SYSTEM_PROMPT).not.toMatch(/\p{Extended_Pictographic}/u);
+  it('only asks for a useful assistant that answers in the language of the user', () => {
+    expect(DEFAULT_SYSTEM_PROMPT).toBe(
+      'Tu es un assistant utile. Réponds dans la langue de l’utilisateur.',
+    );
   });
 });
 
