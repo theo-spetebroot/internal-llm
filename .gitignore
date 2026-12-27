@@ -27,3 +27,6 @@ Thumbs.db
 
 # Local assistant instructions (not versioned)
 CLAUDE.md
+
+# Personal notes (not versioned)
+*.local.md
