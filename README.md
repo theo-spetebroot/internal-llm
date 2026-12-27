@@ -430,16 +430,17 @@ server. `openai-compatible` talks to a server that implements the OpenAI chat co
 Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples to replay, is in
 [docs/llm-server.md](docs/llm-server.md).
 
-| Variable                 | Default | Meaning                                                                                          |
-| ------------------------ | ------- | ------------------------------------------------------------------------------------------------ |
-| `LLM_PROVIDER`           | `mock`  | `mock` or `openai-compatible`                                                                    |
-| `LLM_BASE_URL`           | -       | Required with `openai-compatible`. Includes the prefix: `http://host:11434/v1`                   |
-| `LLM_MODEL`              | -       | Required with `openai-compatible`: the model name the server knows                               |
-| `LLM_API_KEY`            | -       | Optional bearer token; left out of the request when empty                                        |
-| `LLM_REASONING_EFFORT`   | `none`  | `reasoning_effort` sent to the server: `none`, `low`, `medium`, `high`, or empty to send nothing |
-| `LLM_CONTEXT_TOKENS`     | `16384` | Context window of the model, in tokens (prompt and answer together)                              |
-| `LLM_SYSTEM_PROMPT`      | -       | System prompt, as text. Without it nor a file, a default prompt applies                          |
-| `LLM_SYSTEM_PROMPT_FILE` | -       | Path of a file holding the system prompt, read at start-up. Not with `LLM_SYSTEM_PROMPT`         |
+| Variable                    | Default | Meaning                                                                                                  |
+| --------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `LLM_PROVIDER`              | `mock`  | `mock` or `openai-compatible`                                                                            |
+| `LLM_BASE_URL`              | -       | Required with `openai-compatible`. Includes the prefix: `http://host:11434/v1`                           |
+| `LLM_MODEL`                 | -       | Required with `openai-compatible`: the model name the server knows                                       |
+| `LLM_API_KEY`               | -       | Optional bearer token; left out of the request when empty                                                |
+| `LLM_REASONING_EFFORT`      | `none`  | `reasoning_effort` sent to the server: `none`, `low`, `medium`, `high`, or empty to send nothing         |
+| `LLM_CONTEXT_TOKENS`        | `16384` | Context window, in tokens (prompt and answer together): at most the context size set on the model server |
+| `LLM_ANSWER_RESERVE_TOKENS` | -       | Tokens of the window kept free for the answer. Without it, a quarter of the window                       |
+| `LLM_SYSTEM_PROMPT`         | -       | System prompt, as text. Without it nor a file, a default prompt applies                                  |
+| `LLM_SYSTEM_PROMPT_FILE`    | -       | Path of a file holding the system prompt, read at start-up. Not with `LLM_SYSTEM_PROMPT`                 |
 
 - The API refuses to start with `LLM_PROVIDER=openai-compatible` and no `LLM_BASE_URL` or
   `LLM_MODEL`. Nothing falls back to the mock when the server is down: the user gets an error

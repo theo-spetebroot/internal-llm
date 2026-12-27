@@ -194,6 +194,32 @@ describe('LLM_CONTEXT_TOKENS', () => {
   });
 });
 
+describe('LLM_ANSWER_RESERVE_TOKENS', () => {
+  const parse = (env: Record<string, string>) => envSchema.safeParse({ ...minimal, ...env });
+
+  it('is optional, and an empty value counts as not set', () => {
+    expect(parse({}).data?.LLM_ANSWER_RESERVE_TOKENS).toBeUndefined();
+    const empty = parse({ LLM_ANSWER_RESERVE_TOKENS: '' });
+    expect(empty.success).toBe(true);
+    expect(empty.data?.LLM_ANSWER_RESERVE_TOKENS).toBeUndefined();
+  });
+
+  it('reads a number of tokens', () => {
+    const { data } = parse({ LLM_ANSWER_RESERVE_TOKENS: '2048' });
+    expect(data?.LLM_ANSWER_RESERVE_TOKENS).toBe(2048);
+  });
+
+  it.each(['0', '-1', '1.5', 'big'])('refuses %s', (value) => {
+    expect(parse({ LLM_ANSWER_RESERVE_TOKENS: value }).success).toBe(false);
+  });
+
+  it('refuses a reserve as large as the context window', () => {
+    const env = { LLM_CONTEXT_TOKENS: '4096', LLM_ANSWER_RESERVE_TOKENS: '4096' };
+    expect(parse(env).success).toBe(false);
+    expect(parse({ ...env, LLM_ANSWER_RESERVE_TOKENS: '4095' }).success).toBe(true);
+  });
+});
+
 describe('LLM timeouts', () => {
   const parse = (env: Record<string, string>) => envSchema.safeParse({ ...minimal, ...env });
 
