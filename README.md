@@ -380,14 +380,16 @@ server. `openai-compatible` talks to a server that implements the OpenAI chat co
 Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples to replay, is in
 [docs/llm-server.md](docs/llm-server.md).
 
-| Variable               | Default | Meaning                                                                                          |
-| ---------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `LLM_PROVIDER`         | `mock`  | `mock` or `openai-compatible`                                                                    |
-| `LLM_BASE_URL`         | -       | Required with `openai-compatible`. Includes the prefix: `http://host:11434/v1`                   |
-| `LLM_MODEL`            | -       | Required with `openai-compatible`: the model name the server knows                               |
-| `LLM_API_KEY`          | -       | Optional bearer token; left out of the request when empty                                        |
-| `LLM_REASONING_EFFORT` | `none`  | `reasoning_effort` sent to the server: `none`, `low`, `medium`, `high`, or empty to send nothing |
-| `LLM_CONTEXT_TOKENS`   | `16384` | Context window of the model, in tokens (prompt and answer together)                              |
+| Variable                 | Default | Meaning                                                                                          |
+| ------------------------ | ------- | ------------------------------------------------------------------------------------------------ |
+| `LLM_PROVIDER`           | `mock`  | `mock` or `openai-compatible`                                                                    |
+| `LLM_BASE_URL`           | -       | Required with `openai-compatible`. Includes the prefix: `http://host:11434/v1`                   |
+| `LLM_MODEL`              | -       | Required with `openai-compatible`: the model name the server knows                               |
+| `LLM_API_KEY`            | -       | Optional bearer token; left out of the request when empty                                        |
+| `LLM_REASONING_EFFORT`   | `none`  | `reasoning_effort` sent to the server: `none`, `low`, `medium`, `high`, or empty to send nothing |
+| `LLM_CONTEXT_TOKENS`     | `16384` | Context window of the model, in tokens (prompt and answer together)                              |
+| `LLM_SYSTEM_PROMPT`      | -       | System prompt, as text. Without it nor a file, a default prompt applies                          |
+| `LLM_SYSTEM_PROMPT_FILE` | -       | Path of a file holding the system prompt, read at start-up. Not with `LLM_SYSTEM_PROMPT`         |
 
 - The API refuses to start with `LLM_PROVIDER=openai-compatible` and no `LLM_BASE_URL` or
   `LLM_MODEL`. Nothing falls back to the mock when the server is down: the user gets an error
@@ -396,6 +398,25 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
   and 47 s, against 0.45 s with `reasoning_effort: "none"`, which is what the API sends unless
   `LLM_REASONING_EFFORT` says otherwise. Whatever the setting, the reasoning the server returns is
   ignored: it is not stored, not sent back in the history and not shown.
+- **System prompt.** Every call starts with a system prompt, never stored: `LLM_SYSTEM_PROMPT`,
+  or the content of the file `LLM_SYSTEM_PROMPT_FILE` (not both), or else a short default, in
+  French (`api/src/llm/system-prompt.ts`): a helpful and precise assistant that says when it is
+  unsure, never claims to have tested or checked what it could not, uses no emojis, answers in
+  the user's language and uses Markdown when it helps. The file is read when the API starts: a
+  missing, unreadable or empty file stops it, with the path in the message. The prompt is sent
+  with every message, so it costs context each time (the default is about 100 tokens). With
+  Docker, the path is inside the API container: mount the file there, for example in a
+  `docker-compose.override.yml`:
+
+  ```yaml
+  services:
+    api:
+      volumes:
+        - ./system-prompt.md:/app/system-prompt.md:ro
+  ```
+
+  and set `LLM_SYSTEM_PROMPT_FILE=/app/system-prompt.md` in `.env`.
+
 - With `LLM_STREAM=true` (the default) the answer is streamed: the text is relayed as the server
   produces it. With `false` the API waits for the whole answer.
 - The token usage the server reports is stored as is (`tokensEstimated = false`): when streaming

@@ -23,11 +23,11 @@ None with Ollama: it ignores the `Authorization` header (the OpenAI clients insi
 
 The history maps one to one to the `messages` of the request, oldest first:
 
-| `LlmMessage.role` | `messages[].role` | Source                                                    |
-| ----------------- | ----------------- | --------------------------------------------------------- |
-| `system`          | `system`          | `LLM_SYSTEM_PROMPT`, first, when set (never stored)       |
-| `user`            | `user`            | A message of the user                                     |
-| `assistant`       | `assistant`       | An answer of the model, as stored (without any reasoning) |
+| `LlmMessage.role` | `messages[].role` | Source                                                                                                          |
+| ----------------- | ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| `system`          | `system`          | The system prompt, first (never stored): `LLM_SYSTEM_PROMPT`, the file `LLM_SYSTEM_PROMPT_FILE`, or the default |
+| `user`            | `user`            | A message of the user                                                                                           |
+| `assistant`       | `assistant`       | An answer of the model, as stored (without any reasoning)                                                       |
 
 ## Request
 
