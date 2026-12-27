@@ -5,6 +5,7 @@ import { conversationKeys, type Message } from '@/conversations/conversations-ap
 
 import { BROKEN_STREAM_MESSAGE, CHAT_ERROR_MESSAGES, describeSendFailure } from './chat-errors';
 import { cachedMessages, saveExchange, upsertConversation } from './conversation-cache';
+import { DraftStore } from './draft-store';
 import { SendMessageError, openChatStream } from './send-message';
 
 /**
@@ -23,8 +24,6 @@ export interface Exchange {
   /** The answer received so far. */
   answer: string;
   error: string | null;
-  /** On a failure, the text of the message when it was not saved: the page puts it back. */
-  unsent: string | null;
   /** Refused because of an answer in progress in another conversation: a passing reason. */
   blocked: boolean;
   controller: AbortController;
@@ -36,6 +35,8 @@ export interface Exchange {
  * Components read it with useSyncExternalStore.
  */
 export class ChatStore {
+  /** What is typed and not sent. A message that was not saved goes back there. */
+  readonly drafts = new DraftStore();
   private readonly exchanges = new Map<string, Exchange>();
   private readonly listeners = new Set<() => void>();
 
@@ -68,7 +69,6 @@ export class ChatStore {
       userMessage: null,
       answer: '',
       error: null,
-      unsent: null,
       blocked: false,
       controller: new AbortController(),
     };
@@ -77,10 +77,11 @@ export class ChatStore {
       this.set(conversationId, exchange);
     };
     const fail = (error: string, { saved }: { saved: boolean }) => {
-      const unsent = saved ? null : content;
-      update({ status: 'failed', error, unsent, userMessage: null, answer: '' });
+      update({ status: 'failed', error, userMessage: null, answer: '' });
+      if (!saved) this.drafts.restore(conversationId, content);
     };
     update({});
+    this.drafts.clear(conversationId);
 
     let body: ReadableStream<Uint8Array<ArrayBuffer>>;
     try {
@@ -218,7 +219,7 @@ export class ChatStore {
   }
 }
 
-/** The same failure with nothing left to show: its text still goes back to the message box. */
+/** The same failure with nothing left to show. */
 function unblocked(exchange: Exchange): Exchange {
   return { ...exchange, blocked: false, error: null };
 }

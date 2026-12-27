@@ -98,6 +98,7 @@ export function DeleteConversationButton({ conversation }: { conversation: Conve
     store.stop(conversation.id);
     remove.mutate(undefined, {
       onSuccess: () => {
+        store.drafts.clear(conversation.id);
         setOpen(false);
         void navigate('/', { replace: true });
       },
