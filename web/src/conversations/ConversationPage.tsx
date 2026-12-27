@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 
 import { useChatStore, useExchange } from '@/chat/chat-context';
+import type { Exchange } from '@/chat/chat-store';
 import { Composer } from '@/chat/Composer';
 import { useStickToBottom } from '@/chat/use-stick-to-bottom';
 import { Button } from '@/components/ui/button';
@@ -75,6 +76,15 @@ function ConversationView({ conversation }: { conversation: ConversationDetail }
   const store = useChatStore();
   const exchange = useExchange(conversation.id);
   const [draft, setDraft] = useState('');
+  // A message that was not saved goes back to the message box, once per failure, unless the user
+  // already typed something else. It may come from the home page (first message of a new
+  // conversation), or have failed while another page was open: hence from the store, not from
+  // `send` below. Set while rendering, so that the box never shows empty next to the error.
+  const [restored, setRestored] = useState<Exchange>();
+  if (exchange?.unsent && exchange !== restored) {
+    setRestored(exchange);
+    setDraft(draft || exchange.unsent);
+  }
   const [editingTitle, setEditingTitle] = useState(false);
   const rename = useRenameConversation(conversation.id);
   // Optimistic: the new title shows while it is being saved.
@@ -93,10 +103,7 @@ function ConversationView({ conversation }: { conversation: ConversationDetail }
   const send = (content: string) => {
     setDraft('');
     pin();
-    void store.send(conversation.id, content).then((outcome) => {
-      // Not saved: give the text back, unless the user already typed something else.
-      if (outcome === 'not-saved') setDraft((current) => current || content);
-    });
+    void store.send(conversation.id, content);
   };
 
   return (
