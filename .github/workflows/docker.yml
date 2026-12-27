@@ -33,6 +33,7 @@ jobs:
               - 'api/**'
               - 'web/**'
               - 'docker-compose.yml'
+              - 'docker-compose.override.example.yml'
               - '.github/workflows/docker.yml'
               - '.github/scripts/fake-model-server.mjs'
             env:
@@ -113,6 +114,10 @@ jobs:
             echo "JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')"
           } > .env
 
+      # Only read here: the stack below runs without it.
+      - name: The example of personal settings is valid
+        run: docker compose -f docker-compose.yml -f docker-compose.override.example.yml config --quiet
+
       - name: Start the stack and wait until every service is healthy
         run: docker compose up -d --no-build --wait --wait-timeout 180
 
@@ -179,6 +184,14 @@ jobs:
           grep -q '"model":"fake-model"' model-requests.jsonl
           grep -q '"reasoning_effort":"none"' model-requests.jsonl
           grep -q '"include_usage":true' model-requests.jsonl
+
+      - name: The default system prompt applies when none is configured
+        run: |
+          expected="$(docker compose exec -T api node --input-type=module -e \
+            "import { DEFAULT_SYSTEM_PROMPT } from '/app/dist/llm/system-prompt.js'; process.stdout.write(DEFAULT_SYSTEM_PROMPT)")"
+          test -n "$expected"
+          jq -es --arg expected "$expected" \
+            'length > 0 and all(.[]; .messages[0] == {role: "system", content: $expected})' model-requests.jsonl
 
       - name: Say so when the model server is gone
         run: |
