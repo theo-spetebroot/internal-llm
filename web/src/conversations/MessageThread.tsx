@@ -1,5 +1,5 @@
 import { Square } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 import { LazyMarkdown } from '@/markdown/LazyMarkdown';
@@ -116,24 +116,40 @@ export function InterruptedMarker() {
   );
 }
 
-/** The saved messages of a conversation, oldest first. System messages are not shown. */
-export function MessageThread({ messages }: { messages: Message[] }) {
-  const visible = messages.filter((message) => message.role !== 'system');
+/** Between the last message the model no longer receives and the first one it does. */
+function ContextMarker() {
+  return (
+    <p className="flex items-center gap-3 text-center text-xs text-ink-3">
+      <span aria-hidden="true" className="h-px flex-1 bg-rule" />
+      <span className="max-w-[75%]">Les messages au-dessus ne sont plus envoyés au modèle</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-rule" />
+    </p>
+  );
+}
 
+interface MessageThreadProps {
+  messages: Message[];
+  /** Number of messages, from the first one, that are no longer sent to the model. */
+  excluded: number;
+}
+
+/** The saved messages of a conversation, oldest first. System messages are not shown. */
+export function MessageThread({ messages, excluded }: MessageThreadProps) {
   return (
     <>
-      {visible.map((message) =>
-        message.role === 'user' ? (
-          <UserMessage key={message.id} content={message.content} />
-        ) : (
-          <AssistantMessage
-            key={message.id}
-            content={message.content}
-            createdAt={message.createdAt}
-            interrupted={message.interrupted}
-          />
-        ),
-      )}
+      {messages.map((message, index) => (
+        <Fragment key={message.id}>
+          {message.role === 'user' && <UserMessage content={message.content} />}
+          {message.role === 'assistant' && (
+            <AssistantMessage
+              content={message.content}
+              createdAt={message.createdAt}
+              interrupted={message.interrupted}
+            />
+          )}
+          {index + 1 === excluded && <ContextMarker />}
+        </Fragment>
+      ))}
     </>
   );
 }
