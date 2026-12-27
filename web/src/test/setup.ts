@@ -4,9 +4,11 @@ import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 
 import { installMatchMedia, resetMedia } from './media';
+import { installResizeObserver } from './resize';
 import { backend, server } from './server';
 
 installMatchMedia();
+installResizeObserver();
 
 /**
  * Requests passed to fetch, kept reachable until the end of the test. A real fetch in flight
