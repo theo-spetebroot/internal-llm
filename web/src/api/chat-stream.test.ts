@@ -19,6 +19,7 @@ const message = {
   promptTokens: null,
   completionTokens: null,
   tokensEstimated: null,
+  excludedMessages: null,
   createdAt: NOW,
 };
 const conversation = {

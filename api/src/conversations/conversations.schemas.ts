@@ -40,6 +40,12 @@ export const messageSchema = z
     completionTokens: z.number().int().nullable(),
     /** True when the token counts are estimated, false when the provider reported them. */
     tokensEstimated: z.boolean().nullable(),
+    /**
+     * On a user message: how many messages, from the start of the conversation, were not sent to
+     * the model with it because they did not fit in its context window. Null on the other roles,
+     * and when it is not known (older messages).
+     */
+    excludedMessages: z.number().int().nullable(),
     createdAt: z.date(),
   })
   .meta({ id: 'Message' });

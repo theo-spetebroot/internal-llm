@@ -367,6 +367,7 @@ describe('sending a message', () => {
       promptTokens: null,
       completionTokens: null,
       tokensEstimated: null,
+      excludedMessages: null,
       createdAt: new Date().toISOString(),
     });
 

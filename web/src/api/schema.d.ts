@@ -198,6 +198,7 @@ export interface components {
             promptTokens: number | null;
             completionTokens: number | null;
             tokensEstimated: boolean | null;
+            excludedMessages: number | null;
             /** Format: date-time */
             createdAt: string;
         };

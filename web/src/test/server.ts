@@ -28,6 +28,8 @@ const renameBodySchema = z.object({ title: z.string().trim().min(1).max(200) });
 export interface ChatScript {
   /** The answer, streamed word by word. Default: "Réponse à : <message>". */
   answer?: string;
+  /** How many of the first messages are not sent to the model. Default: none. */
+  excludedMessages?: number;
   /** End with an `error` event instead, after streaming `partial` (saved as interrupted). */
   error?: { code: ChatErrorCode; partial?: string };
   /** The stream pauses after its first delta until this promise settles. */
@@ -112,6 +114,7 @@ export const backend = {
         promptTokens: message.promptTokens ?? null,
         completionTokens: message.completionTokens ?? null,
         tokensEstimated: message.tokensEstimated ?? null,
+        excludedMessages: message.excludedMessages ?? null,
         createdAt: message.createdAt ?? now,
       })),
     };
@@ -207,7 +210,7 @@ function saveMessage(
   conversation: ConversationDetail,
   role: Message['role'],
   content: string,
-  interrupted = false,
+  { interrupted = false, excludedMessages = null }: Partial<Message> = {},
 ): Message {
   const createdAt = new Date().toISOString();
   const message: Message = {
@@ -218,6 +221,7 @@ function saveMessage(
     promptTokens: null,
     completionTokens: null,
     tokensEstimated: null,
+    excludedMessages,
     createdAt,
   };
   conversation.messages.push(message);
@@ -238,7 +242,9 @@ function streamExchange(conversation: ConversationDetail, content: string, scrip
       }
 
       if (conversation.title === DEFAULT_TITLE) conversation.title = content.slice(0, 50);
-      const userMessage = saveMessage(conversation, 'user', content);
+      const userMessage = saveMessage(conversation, 'user', content, {
+        excludedMessages: script.excludedMessages ?? 0,
+      });
       controller.enqueue(
         sseChunk({ type: 'start', conversation: withoutMessages(conversation), userMessage }),
       );
@@ -256,7 +262,9 @@ function streamExchange(conversation: ConversationDetail, content: string, scrip
       }
 
       if (script.error) {
-        const partial = answer ? saveMessage(conversation, 'assistant', answer, true) : null;
+        const partial = answer
+          ? saveMessage(conversation, 'assistant', answer, { interrupted: true })
+          : null;
         controller.enqueue(
           sseChunk({
             type: 'error',
@@ -274,7 +282,7 @@ function streamExchange(conversation: ConversationDetail, content: string, scrip
     // Client gone (stop button): like the API, keep what was generated as interrupted.
     cancel() {
       cancelled = true;
-      if (sent) saveMessage(conversation, 'assistant', sent, true);
+      if (sent) saveMessage(conversation, 'assistant', sent, { interrupted: true });
     },
   });
 }

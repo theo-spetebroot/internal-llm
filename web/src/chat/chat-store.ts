@@ -166,6 +166,7 @@ export class ChatStore {
           promptTokens: null,
           completionTokens: null,
           tokensEstimated: null,
+          excludedMessages: null,
           createdAt: new Date().toISOString(),
         }
       : null;
