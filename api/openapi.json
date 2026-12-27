@@ -670,6 +670,12 @@
             "nullable": true,
             "type": "boolean"
           },
+          "excludedMessages": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -683,6 +689,7 @@
           "promptTokens",
           "completionTokens",
           "tokensEstimated",
+          "excludedMessages",
           "createdAt"
         ],
         "additionalProperties": false

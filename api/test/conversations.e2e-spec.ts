@@ -168,6 +168,7 @@ describe('Conversations (e2e)', () => {
             conversationId: conversation.id,
             role: MessageRole.USER,
             content: 'Hello',
+            excludedMessages: 2,
             createdAt: new Date(base),
           },
         ],
@@ -189,6 +190,7 @@ describe('Conversations (e2e)', () => {
             promptTokens: null,
             completionTokens: null,
             tokensEstimated: null,
+            excludedMessages: 2,
             createdAt: new Date(base).toISOString(),
           },
           {
@@ -199,6 +201,7 @@ describe('Conversations (e2e)', () => {
             promptTokens: 12,
             completionTokens: 3,
             tokensEstimated: true,
+            excludedMessages: null,
             createdAt: new Date(base + 1_000).toISOString(),
           },
         ],

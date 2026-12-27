@@ -16,6 +16,7 @@ import {
   useRenameConversation,
   type ConversationDetail,
 } from './conversations-api';
+import { countExcluded } from './excluded-messages';
 import { AssistantMessage, MessageThread, UserMessage } from './MessageThread';
 
 export function ConversationPage() {
@@ -152,7 +153,10 @@ function ConversationView({ conversation }: { conversation: ConversationDetail }
               Aucun message pour l’instant.
             </p>
           )}
-          <MessageThread messages={conversation.messages} />
+          <MessageThread
+            messages={conversation.messages}
+            excluded={countExcluded(conversation.messages, exchange?.userMessage)}
+          />
 
           {inProgress && (
             <>

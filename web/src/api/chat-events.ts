@@ -19,6 +19,7 @@ const messageSchema = z.object({
   promptTokens: z.number().int().nullable(),
   completionTokens: z.number().int().nullable(),
   tokensEstimated: z.boolean().nullable(),
+  excludedMessages: z.number().int().nullable(),
   createdAt: z.iso.datetime(),
 });
 

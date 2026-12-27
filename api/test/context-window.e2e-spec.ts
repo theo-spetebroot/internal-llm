@@ -13,6 +13,7 @@ import { LOG_STREAM } from '../src/logging/logging.module.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestUser, loginAs } from './helpers/auth.js';
 import { LogCapture } from './helpers/log-capture.js';
+import { parseSse } from './helpers/sse.js';
 import { createTestApp, resetDatabase, type TestApp } from './helpers/test-app.js';
 
 /**
@@ -127,6 +128,31 @@ describe('Context window (e2e)', () => {
       expect(contents(messages)).toEqual(['q1', 'ok', 'q2', 'ok', 'q3', 'ok', 'q4', 'ok']);
       const questions = messages.filter((message) => message.role === 'USER');
       expect(questions.map((message) => message.excludedMessages)).toEqual([0, 0, 2, 4]);
+    });
+
+    it('is described to the client, in the stream and when the conversation is read again', async () => {
+      await send('q1').expect(200);
+      await send('q2').expect(200);
+      const response = await send('q3').expect(200);
+
+      const [start] = parseSse(response.text);
+      expect(start).toMatchObject({
+        type: 'start',
+        userMessage: { content: 'q3', excludedMessages: 2 },
+      });
+      const detail = await request(http)
+        .get(`/api/conversations/${conversationId}`)
+        .set('Cookie', cookie)
+        .expect(200);
+      const { messages } = detail.body as { messages: { excludedMessages: number | null }[] };
+      expect(messages.map((message) => message.excludedMessages)).toEqual([
+        0,
+        null,
+        0,
+        null,
+        2,
+        null,
+      ]);
     });
 
     it('logs how much was left out, never the text', async () => {
