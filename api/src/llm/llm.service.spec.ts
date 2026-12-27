@@ -921,4 +921,39 @@ describe('LlmService', () => {
       expect(lines.join('\n')).not.toMatch(/private question|secret answer/);
     });
   });
+
+  describe('fitToContext', () => {
+    const long: LlmMessage[] = [
+      { role: 'user', content: 'x'.repeat(4_000) },
+      { role: 'assistant', content: 'ok' },
+      { role: 'user', content: 'last' },
+    ];
+
+    it('keeps what fits next to the answer and the system prompt', () => {
+      const service = newService(fakeProvider([]), {
+        ...defaults,
+        contextTokens: 1_000,
+        systemPrompt: 'Be brief.',
+      });
+      expect(service.fitToContext(long)).toMatchObject({
+        messages: [{ role: 'user', content: 'last' }],
+        excludedMessages: 2,
+      });
+    });
+
+    it('keeps everything without a context size', () => {
+      expect(newService(fakeProvider([])).fitToContext(long)).toEqual({
+        messages: long,
+        excludedMessages: 0,
+        excludedTokens: 0,
+      });
+    });
+
+    it('refuses to start when the system prompt leaves no room for a message', () => {
+      const options = { ...defaults, contextTokens: 1_000, systemPrompt: 'x'.repeat(4_000) };
+      expect(() => newService(fakeProvider([]), options)).toThrow(
+        'The system prompt and LLM_ANSWER_RESERVE_TOKENS leave no room for a message',
+      );
+    });
+  });
 });

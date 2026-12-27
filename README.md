@@ -430,16 +430,17 @@ server. `openai-compatible` talks to a server that implements the OpenAI chat co
 Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples to replay, is in
 [docs/llm-server.md](docs/llm-server.md).
 
-| Variable                 | Default | Meaning                                                                                          |
-| ------------------------ | ------- | ------------------------------------------------------------------------------------------------ |
-| `LLM_PROVIDER`           | `mock`  | `mock` or `openai-compatible`                                                                    |
-| `LLM_BASE_URL`           | -       | Required with `openai-compatible`. Includes the prefix: `http://host:11434/v1`                   |
-| `LLM_MODEL`              | -       | Required with `openai-compatible`: the model name the server knows                               |
-| `LLM_API_KEY`            | -       | Optional bearer token; left out of the request when empty                                        |
-| `LLM_REASONING_EFFORT`   | `none`  | `reasoning_effort` sent to the server: `none`, `low`, `medium`, `high`, or empty to send nothing |
-| `LLM_CONTEXT_TOKENS`     | `16384` | Context window of the model, in tokens (prompt and answer together)                              |
-| `LLM_SYSTEM_PROMPT`      | -       | System prompt, as text. Without it nor a file, a default prompt applies                          |
-| `LLM_SYSTEM_PROMPT_FILE` | -       | Path of a file holding the system prompt, read at start-up. Not with `LLM_SYSTEM_PROMPT`         |
+| Variable                    | Default | Meaning                                                                                                  |
+| --------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `LLM_PROVIDER`              | `mock`  | `mock` or `openai-compatible`                                                                            |
+| `LLM_BASE_URL`              | -       | Required with `openai-compatible`. Includes the prefix: `http://host:11434/v1`                           |
+| `LLM_MODEL`                 | -       | Required with `openai-compatible`: the model name the server knows                                       |
+| `LLM_API_KEY`               | -       | Optional bearer token; left out of the request when empty                                                |
+| `LLM_REASONING_EFFORT`      | `none`  | `reasoning_effort` sent to the server: `none`, `low`, `medium`, `high`, or empty to send nothing         |
+| `LLM_CONTEXT_TOKENS`        | `16384` | Context window, in tokens (prompt and answer together): at most the context size set on the model server |
+| `LLM_ANSWER_RESERVE_TOKENS` | -       | Tokens of the window kept free for the answer. Without it, a quarter of the window                       |
+| `LLM_SYSTEM_PROMPT`         | -       | System prompt, as text. Without it nor a file, a default prompt applies                                  |
+| `LLM_SYSTEM_PROMPT_FILE`    | -       | Path of a file holding the system prompt, read at start-up. Not with `LLM_SYSTEM_PROMPT`                 |
 
 - The API refuses to start with `LLM_PROVIDER=openai-compatible` and no `LLM_BASE_URL` or
   `LLM_MODEL`. Nothing falls back to the mock when the server is down: the user gets an error
@@ -506,16 +507,24 @@ Ollama, vLLM, llama.cpp, LM Studio… The format the API relies on, with samples
   error, not a shorter answer: the part received is kept in the conversation, marked as
   interrupted.
 - **Context window.** The model reads a limited number of tokens, prompt and answer together
-  (16384 for `qwen3.5:35b` as served by Ollama; set `LLM_CONTEXT_TOKENS` to what the server really
-  uses, `num_ctx` for Ollama, not to what the model could do). A server such as Ollama cuts a
-  longer prompt **silently**: the model then answers from a history without its beginning. The
-  API does not cut anything yet; it logs a warning (never the prompt) when the prompt tokens the
-  server reports reach 95% of the window. The whole history is still sent at every message, so
-  the truncation of the history ([#25](https://github.com/theo-spetebroot/internal-llm/issues/25))
-  must budget from this setting, leave room for the answer, keep the last message and the system
-  prompt, and mind that the estimate of 4 characters per token is rough: the real
-  `promptTokens` of the previous answer are a better base. A single message of
-  `MAX_MESSAGE_LENGTH` characters can already take half of the window.
+  (16384 for `qwen3.5:35b` as served by Ollama). **`LLM_CONTEXT_TOKENS` must be equal to, or lower
+  than, the context size configured on the model server** (`OLLAMA_CONTEXT_LENGTH` for Ollama),
+  whatever the model could do. With a higher value the API sends prompts that the server cuts
+  **silently**: the model then answers from a history without its beginning, and nobody is told.
+- **Long conversations.** Only the most recent messages that fit in the window are sent; the
+  stored conversation is never touched (`api/src/llm/context-window.ts`).
+  - The room for the history is `LLM_CONTEXT_TOKENS`, less `LLM_ANSWER_RESERVE_TOKENS` (a quarter
+    of the window by default) and the system prompt. The reserve is room left free, not a limit
+    sent to the server.
+  - The last message is always sent. When it does not fit alone, it is refused before anything is
+    saved: 400 with the code `MESSAGE_EXCEEDS_CONTEXT`. A truncated history starts with a message
+    of the user, never with an answer.
+  - Tokens are estimated: 4 characters per token, which is low for French and for code, so with a
+    margin of 30%. Once the server has reported the real `promptTokens` of an answer, the
+    estimates of that conversation are corrected with it, and the margin drops to 10%.
+  - The API logs how many messages were left out, and about how many tokens, never their text. It
+    also logs a warning when the prompt tokens the server reports reach 95% of the window: the
+    estimate was too low, or `LLM_CONTEXT_TOKENS` is wrong.
 
 ## Connecting your LLM server
 
@@ -596,8 +605,9 @@ minute: the model is being loaded):
    interrupted, with "Le serveur du modèle est injoignable."
 5. **Wrong model.** Set `LLM_MODEL` to a name the server does not know: "Le modèle demandé
    n’existe pas sur le serveur."
-6. **Long conversation.** Past `LLM_CONTEXT_TOKENS` the API logs the truncation warning (the
-   model has then lost the beginning of the conversation).
+6. **Long conversation.** Lower `LLM_CONTEXT_TOKENS` (to 1024, say) and exchange a few messages:
+   the API logs `History truncated`, and the model no longer knows the first ones. A message too
+   long for the window is refused: "Ce message est trop long pour le modèle."
 
 The Docker CI runs the Compose path on every change, against a stand-in for the model server
 running on the host (`.github/scripts/fake-model-server.mjs`): streamed answer, token usage as

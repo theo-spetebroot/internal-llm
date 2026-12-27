@@ -21,7 +21,7 @@ export const conversationSelect = {
   lastMessageAt: true,
 } as const;
 
-const roleToDto: Record<MessageRole, MessageRoleDto> = {
+export const roleToDto: Record<MessageRole, MessageRoleDto> = {
   [MessageRole.USER]: 'user',
   [MessageRole.ASSISTANT]: 'assistant',
   [MessageRole.SYSTEM]: 'system',

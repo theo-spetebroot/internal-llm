@@ -54,7 +54,12 @@ export class SseWriter {
     this.write(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 
+  /**
+   * Ends the stream. Does nothing when it was never opened: the response then still has to carry
+   * the JSON error.
+   */
   close(): void {
+    if (!this.opened) return;
     clearInterval(this.heartbeat);
     if (!this.response.writableEnded) this.response.end();
   }

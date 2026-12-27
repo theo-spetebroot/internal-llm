@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
 import {
   type ConversationDto,
@@ -8,21 +8,26 @@ import {
 import {
   conversationSelect,
   messageSelect,
+  roleToDto,
   toMessageDto,
 } from '../conversations/message.mapper.js';
 import { MessageRole } from '../generated/prisma/enums.js';
+import { type FittedHistory, MessageExceedsContextError } from '../llm/context-window.js';
 import { LlmError } from '../llm/llm.errors.js';
 import { LlmService } from '../llm/llm.service.js';
 import type { LlmMessage, TokenUsage } from '../llm/llm.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { CHAT_ERROR_MESSAGES, type ChatErrorCode, type ChatEvent } from './chat.schemas.js';
+import {
+  CHAT_ERROR_MESSAGES,
+  type ChatErrorCode,
+  type ChatEvent,
+  MESSAGE_EXCEEDS_CONTEXT,
+} from './chat.schemas.js';
 import { titleFromMessage } from './conversation-title.js';
 
 export interface SavedUserMessage {
   conversation: ConversationDto;
   userMessage: MessageDto;
-  /** Whole conversation, oldest first, ending with the new message: what the LLM receives. */
-  history: LlmMessage[];
 }
 
 /**
@@ -39,14 +44,57 @@ export class ChatService {
   ) {}
 
   /**
+   * What the model will receive to answer `content`, computed before anything is saved. Throws
+   * a 400 when the message does not fit in the context window, even alone.
+   */
+  async fitMessage(conversationId: string, content: string): Promise<FittedHistory> {
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId },
+      select: {
+        role: true,
+        content: true,
+        promptTokens: true,
+        tokensEstimated: true,
+        excludedMessages: true,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const history = messages.map((message) => ({ ...message, role: roleToDto[message.role] }));
+    try {
+      return this.llm.fitToContext([...history, { role: 'user', content }]);
+    } catch (error) {
+      if (!(error instanceof MessageExceedsContextError)) throw error;
+      this.logger.warn(`Message refused: ${error.message}`);
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'The message does not fit in the context window of the model',
+        code: MESSAGE_EXCEEDS_CONTEXT,
+      });
+    }
+  }
+
+  /**
    * Saves the user message, bumps `lastMessageAt` and, for the first message of a
    * conversation still bearing the default title, derives its title from the message.
+   * `fitted` is what `fitMessage` returned for it: the message remembers what was left out.
    */
-  saveUserMessage(conversationId: string, content: string): Promise<SavedUserMessage> {
+  async saveUserMessage(
+    conversationId: string,
+    content: string,
+    fitted: FittedHistory,
+  ): Promise<SavedUserMessage> {
+    const { messages, excludedMessages, excludedTokens } = fitted;
     const now = new Date();
-    return this.prisma.$transaction(async (tx) => {
+    const saved = await this.prisma.$transaction(async (tx) => {
       const userMessage = await tx.message.create({
-        data: { conversationId, role: MessageRole.USER, content, createdAt: now },
+        data: {
+          conversationId,
+          role: MessageRole.USER,
+          content,
+          createdAt: now,
+          excludedMessages,
+        },
         select: messageSelect,
       });
 
@@ -64,25 +112,23 @@ export class ChatService {
         data: { lastMessageAt: now },
         select: conversationSelect,
       });
-      const messages = await tx.message.findMany({
-        where: { conversationId },
-        select: messageSelect,
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      });
 
-      return {
-        conversation,
-        userMessage: toMessageDto(userMessage),
-        history: messages.map(toMessageDto).map(({ role, content }) => ({ role, content })),
-      };
+      return { conversation, userMessage: toMessageDto(userMessage) };
     });
+    if (excludedMessages > 0) {
+      this.logger.log(
+        `History truncated: ${String(excludedMessages)} messages left out ` +
+          `(about ${String(excludedTokens)} tokens), ${String(messages.length)} sent`,
+      );
+    }
+    return saved;
   }
 
   /**
    * Streams the answer as `delta` events, then saves it with its token usage and ends with
    * `done`. On failure, the partial answer (if any) is saved as interrupted, with an estimated
    * usage, and an `error` event ends the stream; when the client is gone (`signal` aborted),
-   * nothing more is emitted.
+   * nothing more is emitted. `history` is what the model receives, see `fitMessage`.
    */
   async *answer(
     userId: string,

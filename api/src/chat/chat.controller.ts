@@ -64,7 +64,13 @@ export class ChatController {
       'then `done` or `error`. Comment lines (`: ping`) are sent as heartbeats.',
     content: { 'text/event-stream': { schema: toOpenApiSchema(chatEventSchema, 'output') } },
   })
-  @ZodResponse({ status: 400, description: 'Empty or too long message' })
+  @ZodResponse({
+    status: 400,
+    description:
+      'Empty or too long message. With the `code` `MESSAGE_EXCEEDS_CONTEXT`, it does not fit in ' +
+      'the context window of the model, even without the rest of the conversation. Nothing is ' +
+      'saved and no generation starts.',
+  })
   @ZodResponse({ status: 404, description: 'No such conversation for this user' })
   @ZodResponse({
     status: 409,
@@ -85,7 +91,7 @@ export class ChatController {
     @Body(SendMessagePipe) input: SendMessageInput,
     @Res() response: Response,
   ): Promise<void> {
-    // Before the stream opens, failures are regular JSON errors (404, 409, 429).
+    // Before the stream opens, failures are regular JSON errors (400, 404, 409, 429).
     await this.conversations.findOwned(user.id, conversationId);
     if (!this.locks.tryAcquire(conversationId)) {
       throw busy('CONVERSATION_BUSY', 'An answer is already being generated for this conversation');
@@ -94,17 +100,6 @@ export class ChatController {
       this.locks.release(conversationId);
       throw busy('USER_BUSY', 'An answer is already being generated in another conversation');
     }
-    // Only a message that would start a generation takes a slot: not one for a conversation
-    // that is not the user's (404) or that is already answering (409).
-    const limit = this.messageRateLimiter.tryAcquire(user.id);
-    if (!limit.allowed) {
-      this.locks.release(conversationId);
-      this.userLocks.release(user.id);
-      this.logger.warn(`Message rate limit reached for user ${user.id}`);
-      response.setHeader('Retry-After', String(limit.retryAfterSeconds));
-      throw new HttpException('Too many messages', HttpStatus.TOO_MANY_REQUESTS);
-    }
-
     const sse = new SseWriter(response);
     const clientGone = new AbortController();
     response.on('close', () => {
@@ -112,9 +107,21 @@ export class ChatController {
     });
 
     try {
-      const { conversation, userMessage, history } = await this.chat.saveUserMessage(
+      const fitted = await this.chat.fitMessage(conversationId, input.content);
+      // Only a message that would start a generation takes a slot: not one for a conversation
+      // that is not the user's (404) or that is already answering (409), nor one that the model
+      // could not read (400).
+      const limit = this.messageRateLimiter.tryAcquire(user.id);
+      if (!limit.allowed) {
+        this.logger.warn(`Message rate limit reached for user ${user.id}`);
+        response.setHeader('Retry-After', String(limit.retryAfterSeconds));
+        throw new HttpException('Too many messages', HttpStatus.TOO_MANY_REQUESTS);
+      }
+
+      const { conversation, userMessage } = await this.chat.saveUserMessage(
         conversationId,
         input.content,
+        fitted,
       );
       sse.open();
       sse.send({ type: 'start', conversation, userMessage });
@@ -122,7 +129,7 @@ export class ChatController {
       for await (const event of this.chat.answer(
         user.id,
         conversationId,
-        history,
+        fitted.messages,
         clientGone.signal,
       )) {
         sse.send(event);

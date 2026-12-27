@@ -89,6 +89,12 @@ export const envSchema = z
      * prompt the server reports fills it, and the history sent to the model has to fit.
      */
     LLM_CONTEXT_TOKENS: z.coerce.number().int().min(256).default(16_384),
+    /**
+     * Part of the context window kept free for the answer. Not set: a quarter of the window.
+     */
+    LLM_ANSWER_RESERVE_TOKENS: optionalText.pipe(
+      z.coerce.number<string>().int().positive().optional(),
+    ),
     /** Stream tokens when the provider supports it; otherwise wait for the full answer. */
     LLM_STREAM: z.stringbool().default(true),
     /**
@@ -132,6 +138,16 @@ export const envSchema = z
           message: error instanceof Error ? error.message : String(error),
         });
       }
+    }
+  })
+  .superRefine((env, context) => {
+    const reserve = env.LLM_ANSWER_RESERVE_TOKENS;
+    if (reserve !== undefined && reserve >= env.LLM_CONTEXT_TOKENS) {
+      context.addIssue({
+        code: 'custom',
+        path: ['LLM_ANSWER_RESERVE_TOKENS'],
+        message: 'LLM_ANSWER_RESERVE_TOKENS must be lower than LLM_CONTEXT_TOKENS',
+      });
     }
   })
   .superRefine((env, context) => {

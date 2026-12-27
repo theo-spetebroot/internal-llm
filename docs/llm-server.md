@@ -124,7 +124,8 @@ The provider never shows the server's message to the user (it is only logged).
 ## Limits
 
 - **Context**: 16384 tokens for `qwen3.5:35b`, prompt and answer together. A longer prompt is
-  truncated **silently** by the server, with no error.
+  truncated **silently** by the server, with no error. The size is the one configured on
+  the server (`OLLAMA_CONTEXT_LENGTH`): `LLM_CONTEXT_TOKENS` must not be higher.
 - **One request at a time** (`OLLAMA_NUM_PARALLEL=1`): the next ones wait their turn, with no sign
   of it in the reply. The first token can therefore take long, and the first call after a start
   takes longer still (the model is loaded: 72 s measured for a 9B model).
