@@ -141,7 +141,9 @@ export function UsagePage() {
     <>
       <title>Usage · internal-llm</title>
       <PageHeader title="Usage" />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* Positioned: the `sr-only` table captions are absolute, and must scroll with the page
+          instead of making the document taller than the window. */}
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5 px-4 py-6 md:px-8">
           {isAdmin ? (
             <Tabs.Root

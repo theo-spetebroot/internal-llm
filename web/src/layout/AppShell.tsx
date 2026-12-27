@@ -99,7 +99,8 @@ export function AppShell() {
   }, [showDocked, isDesktop, drawerOpen]);
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-paper">
+    // Positioned, so that nothing absolute inside can make the document taller than the window.
+    <div className="relative flex h-dvh overflow-hidden bg-paper">
       {showDocked && (
         <aside className="w-72 shrink-0 border-r border-rule bg-sidebar">
           <Sidebar

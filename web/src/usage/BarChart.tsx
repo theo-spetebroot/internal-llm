@@ -218,7 +218,7 @@ export function BarChart({ title, days, series, unitOf }: BarChartProps) {
             aria-hidden="true"
           />
         </summary>
-        <div className="mt-1 max-h-64 overflow-auto rounded-lg border border-rule">
+        <div className="relative mt-1 max-h-64 overflow-auto rounded-lg border border-rule">
           <table className="w-full border-collapse text-left text-[13px] tabular-nums">
             <caption className="sr-only">{title}</caption>
             <thead className="sticky top-0 bg-sidebar">
