@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { LLM_PROVIDER_NAMES } from '../llm/llm-provider.registry.js';
+import { readSystemPromptFile } from '../llm/system-prompt.js';
 
 /** A variable that is set but empty (`LLM_API_KEY=` in a `.env` file) counts as not set. */
 const optionalText = z
@@ -101,17 +102,37 @@ export const envSchema = z
     LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
     /** Maximum length of a user message, in characters. */
     MAX_MESSAGE_LENGTH: z.coerce.number().int().positive().default(32_000),
-    /** Optional system prompt prepended to every conversation. */
-    LLM_SYSTEM_PROMPT: z
-      .string()
-      .trim()
-      .optional()
-      .transform((value) => (value === '' ? undefined : value)),
+    /**
+     * System prompt sent first in every call (never stored): the text itself, or the path of a
+     * file that holds it, not both. Without either, a default prompt applies (see
+     * llm/system-prompt.ts). The file is read at start-up: one that cannot be read stops the API.
+     */
+    LLM_SYSTEM_PROMPT: optionalText,
+    LLM_SYSTEM_PROMPT_FILE: optionalText,
     /**
      * Recorded LLM calls older than this many days are deleted by the daily purge. The upper
      * bound (10 years) only keeps the cut-off date a valid date.
      */
     LLM_CALL_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  })
+  .superRefine((env, context) => {
+    if (env.LLM_SYSTEM_PROMPT !== undefined && env.LLM_SYSTEM_PROMPT_FILE !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: ['LLM_SYSTEM_PROMPT_FILE'],
+        message: 'Set LLM_SYSTEM_PROMPT or LLM_SYSTEM_PROMPT_FILE, not both',
+      });
+    } else if (env.LLM_SYSTEM_PROMPT_FILE !== undefined) {
+      try {
+        readSystemPromptFile(env.LLM_SYSTEM_PROMPT_FILE);
+      } catch (error) {
+        context.addIssue({
+          code: 'custom',
+          path: ['LLM_SYSTEM_PROMPT_FILE'],
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
   })
   .superRefine((env, context) => {
     if (env.LLM_PROVIDER !== 'openai-compatible') return;

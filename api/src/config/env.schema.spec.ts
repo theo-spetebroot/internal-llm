@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import { envSchema, validateEnv } from './env.schema.js';
 
@@ -109,6 +111,70 @@ describe('message rate limit settings', () => {
       }
     },
   );
+});
+
+describe('system prompt settings', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'env-system-prompt-'));
+  const file = join(directory, 'prompt.md');
+  writeFileSync(file, 'Réponds en vers.\n', 'utf8');
+
+  afterAll(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('leaves both unset by default, so that the default prompt applies', () => {
+    const { data } = envSchema.safeParse(minimal);
+
+    expect(data?.LLM_SYSTEM_PROMPT).toBeUndefined();
+    expect(data?.LLM_SYSTEM_PROMPT_FILE).toBeUndefined();
+  });
+
+  it('counts empty values as not set', () => {
+    const { data, success } = envSchema.safeParse({
+      ...minimal,
+      LLM_SYSTEM_PROMPT: ' ',
+      LLM_SYSTEM_PROMPT_FILE: '',
+    });
+
+    expect(success).toBe(true);
+    expect(data?.LLM_SYSTEM_PROMPT).toBeUndefined();
+    expect(data?.LLM_SYSTEM_PROMPT_FILE).toBeUndefined();
+  });
+
+  it('accepts a prompt given as text', () => {
+    expect(
+      envSchema.safeParse({ ...minimal, LLM_SYSTEM_PROMPT: 'Be brief.' }).data?.LLM_SYSTEM_PROMPT,
+    ).toBe('Be brief.');
+  });
+
+  it('accepts a file that can be read', () => {
+    expect(
+      envSchema.safeParse({ ...minimal, LLM_SYSTEM_PROMPT_FILE: file }).data
+        ?.LLM_SYSTEM_PROMPT_FILE,
+    ).toBe(file);
+  });
+
+  it('refuses to start with a file that does not exist', () => {
+    const missing = join(directory, 'missing.md');
+
+    const start = () => validateEnv({ ...minimal, LLM_SYSTEM_PROMPT_FILE: missing });
+
+    expect(start).toThrow(`Cannot read the system prompt file ${missing}`);
+    expect(start).toThrow('LLM_SYSTEM_PROMPT_FILE');
+  });
+
+  it('refuses to start with an empty file', () => {
+    const empty = join(directory, 'empty.md');
+    writeFileSync(empty, '\n', 'utf8');
+
+    expect(() => validateEnv({ ...minimal, LLM_SYSTEM_PROMPT_FILE: empty })).toThrow('is empty');
+  });
+
+  it('refuses both at once', () => {
+    expect(() =>
+      validateEnv({ ...minimal, LLM_SYSTEM_PROMPT: 'Be brief.', LLM_SYSTEM_PROMPT_FILE: file }),
+    ).toThrow('Set LLM_SYSTEM_PROMPT or LLM_SYSTEM_PROMPT_FILE, not both');
+  });
 });
 
 describe('LLM_CONTEXT_TOKENS', () => {
