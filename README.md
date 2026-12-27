@@ -734,3 +734,7 @@ npm 11 only runs dependency install scripts that are explicitly allowed (`allowS
 engine), `argon2` (loads its prebuilt native binary), `@swc/core` and `esbuild` (check their
 native binaries). Denied: `@scarf/scarf` (install telemetry). `web` allows none: its only
 candidate, `fsevents` (macOS file watching, shipped prebuilt), is denied.
+
+## License
+
+[MIT](LICENSE) © 2026 Théo Spetebroot
