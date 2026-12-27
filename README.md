@@ -39,6 +39,22 @@ Docker images.
 | Web   | React 19, Vite, TypeScript, TanStack Query, React Router, Tailwind CSS 4, shadcn/ui, Vitest, Testing Library, MSW |
 | Infra | Docker Compose, Nginx, GitHub Actions, GitHub Container Registry, Dependabot                                      |
 
+## Contents
+
+- [Screenshots](#screenshots)
+- [Repository layout](#repository-layout)
+- [Running with Docker](#running-with-docker), including the [published images](#published-images)
+- [API contract](#api-contract): [streaming](#streaming-answers-sse),
+  [roles and access](#roles-and-access), [rate limits](#login-rate-limit),
+  [security headers](#security-headers-of-the-api), [usage stats](#usage-stats)
+- [LLM provider](#llm-provider) and [connecting your LLM server](#connecting-your-llm-server)
+- [Local development](#local-development)
+- [Logging](#logging)
+- [Web client](#web-client)
+- [Development workflow](#development-workflow)
+- [Technical notes](#technical-notes)
+- [License](#license)
+
 ## Screenshots
 
 <table>
