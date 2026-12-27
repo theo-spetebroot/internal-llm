@@ -70,12 +70,13 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
 
   return (
     <figure className="code-block">
-      <figcaption className="flex items-center justify-between gap-2 border-b border-rule py-1.5 pr-2 pl-3.5 font-mono text-xs font-medium text-ink-3">
+      <figcaption className="flex items-center justify-between gap-2 border-b border-rule pr-2 pl-3.5 font-mono text-xs font-medium text-ink-3 md:py-1.5">
         <span>{language ?? 'texte'}</span>
         <button
           type="button"
           onClick={copy}
-          className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 font-sans text-xs font-medium text-ink-2 transition-colors hover:bg-active hover:text-ink"
+          // 44 px high on small screens, to be easy to touch: it fills the height of the header.
+          className="flex h-11 min-w-11 cursor-pointer items-center gap-1.5 rounded-md px-2 font-sans text-xs font-medium text-ink-2 transition-colors hover:bg-active hover:text-ink md:h-7 md:min-w-0"
         >
           {copied ? (
             <Check className="size-3.5" strokeWidth={2} aria-hidden="true" />
