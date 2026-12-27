@@ -25,6 +25,8 @@ export interface Exchange {
   error: string | null;
   /** On a failure, the text of the message when it was not saved: the page puts it back. */
   unsent: string | null;
+  /** Refused because of an answer in progress in another conversation: a passing reason. */
+  blocked: boolean;
   controller: AbortController;
 }
 
@@ -67,6 +69,7 @@ export class ChatStore {
       answer: '',
       error: null,
       unsent: null,
+      blocked: false,
       controller: new AbortController(),
     };
     const update = (patch: Partial<Exchange>) => {
@@ -91,6 +94,7 @@ export class ChatStore {
         const failure = error instanceof SendMessageError ? error : undefined;
         const reason = failure?.reason ?? 'unreachable';
         fail(describeSendFailure(reason, failure?.retryAfterSeconds), { saved: false });
+        if (reason === 'user-busy') update({ blocked: true });
         if (reason === 'not-found') void this.refresh();
       }
       return;
@@ -127,6 +131,18 @@ export class ChatStore {
       fail(BROKEN_STREAM_MESSAGE, { saved: exchange.userMessage !== null });
       void this.refresh();
     }
+  }
+
+  /**
+   * The user edits the message of a conversation. A refusal because of another answer is then
+   * outdated, unless that answer is still being written here: one that runs in another tab or on
+   * another device cannot be followed.
+   */
+  edited(conversationId: string): void {
+    const exchange = this.get(conversationId);
+    if (!exchange?.blocked) return;
+    if ([...this.exchanges.keys()].some((id) => this.isBusy(id))) return;
+    this.set(conversationId, unblocked(exchange));
   }
 
   /** Stops the answer being written in a conversation (the "Arrêter" button). */
@@ -182,8 +198,17 @@ export class ChatStore {
   }
 
   private set(conversationId: string, exchange: Exchange | undefined): void {
+    const previous = this.exchanges.get(conversationId);
     if (exchange) this.exchanges.set(conversationId, exchange);
     else this.exchanges.delete(conversationId);
+
+    // An answer is over (complete, stopped or failed): what it was blocking can be sent.
+    const wasAnswering = previous?.status === 'streaming' || (previous && !exchange);
+    if (wasAnswering && exchange?.status !== 'streaming') {
+      for (const [id, other] of this.exchanges) {
+        if (other.blocked) this.exchanges.set(id, unblocked(other));
+      }
+    }
     // Notify through TanStack Query's scheduler, in the same flush as the query cache updates
     // made at the same time: when an exchange ends, its messages leave the store and enter
     // the cache in a single render (otherwise the answer would vanish for a frame).
@@ -191,4 +216,9 @@ export class ChatStore {
       for (const listener of this.listeners) listener();
     });
   }
+}
+
+/** The same failure with nothing left to show: its text still goes back to the message box. */
+function unblocked(exchange: Exchange): Exchange {
+  return { ...exchange, blocked: false, error: null };
 }

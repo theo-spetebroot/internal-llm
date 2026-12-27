@@ -82,9 +82,9 @@ function ConversationView({ conversation }: { conversation: ConversationDetail }
   // already typed something else. It may come from the home page (first message of a new
   // conversation), or have failed while another page was open: hence from the store, not from
   // `send` below. Set while rendering, so that the box never shows empty next to the error.
-  const [restored, setRestored] = useState<Exchange>();
-  if (exchange?.unsent && exchange !== restored) {
-    setRestored(exchange);
+  const [restored, setRestored] = useState<Exchange['controller']>();
+  if (exchange?.unsent && exchange.controller !== restored) {
+    setRestored(exchange.controller);
     setDraft(draft || exchange.unsent);
   }
   const [editingTitle, setEditingTitle] = useState(false);
@@ -193,7 +193,10 @@ function ConversationView({ conversation }: { conversation: ConversationDetail }
         <div className="mx-auto w-full max-w-[720px]">
           <Composer
             value={draft}
-            onChange={setDraft}
+            onChange={(value) => {
+              setDraft(value);
+              store.edited(conversation.id);
+            }}
             onSend={send}
             busy={inProgress}
             autoFocus
