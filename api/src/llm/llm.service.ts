@@ -2,7 +2,15 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { LlmCallOutcome } from '../generated/prisma/enums.js';
 import { raceAbort } from './abort.utils.js';
-import { CONTEXT_FULL_RATIO } from './context-window.js';
+import {
+  CONTEXT_FULL_RATIO,
+  type ContextMessage,
+  type ContextWindow,
+  fitHistory,
+  type FittedHistory,
+  historyBudget,
+  resolveAnswerReserve,
+} from './context-window.js';
 import { isFetchTimeout, isNetworkError, LlmError } from './llm.errors.js';
 import { type LlmCallRecord, LlmCallRecorder } from './llm-call.recorder.js';
 import type { LlmMessage, LlmProvider, LlmUsage, TokenUsage } from './llm.types.js';
@@ -26,10 +34,13 @@ export interface LlmOptions {
    */
   firstTokenTimeoutMs?: number | undefined;
   /**
-   * Context window of the model, in tokens. When set, a warning is logged for a call whose
-   * prompt, as the provider reports it, fills it: the server probably truncated it.
+   * Context window of the model, in tokens. When set, `fitToContext` limits the history to it,
+   * and a warning is logged for a call whose prompt, as the provider reports it, fills it all
+   * the same: the server probably truncated it.
    */
   contextTokens?: number | undefined;
+  /** Part of the context window kept free for the answer. Defaults to a quarter of it. */
+  answerReserveTokens?: number | undefined;
   /** Prepended to every conversation; not stored in the database. */
   systemPrompt?: string | undefined;
 }
@@ -50,15 +61,41 @@ class LlmTimeoutSignal extends Error {}
 @Injectable()
 export class LlmService {
   private readonly logger = new Logger(LlmService.name);
+  private readonly window: ContextWindow | undefined;
 
   constructor(
     @Inject(LLM_PROVIDER) private readonly provider: LlmProvider,
     @Inject(LLM_OPTIONS) private readonly options: LlmOptions,
     private readonly recorder: LlmCallRecorder,
-  ) {}
+  ) {
+    const { contextTokens, answerReserveTokens, systemPrompt } = options;
+    if (contextTokens === undefined) return;
+    this.window = {
+      contextTokens,
+      answerReserveTokens: resolveAnswerReserve(contextTokens, answerReserveTokens),
+      systemPrompt,
+    };
+    // Stops the API at start-up: every message would be refused.
+    if (historyBudget(this.window) <= 0) {
+      throw new Error(
+        'The system prompt and LLM_ANSWER_RESERVE_TOKENS leave no room for a message in ' +
+          `LLM_CONTEXT_TOKENS (${String(contextTokens)})`,
+      );
+    }
+  }
 
   get providerName(): string {
     return this.provider.name;
+  }
+
+  /**
+   * The part of a conversation to give to `generate`: its most recent messages, as many as the
+   * context window holds. Throws `MessageExceedsContextError` when the last one does not fit.
+   */
+  fitToContext(history: ContextMessage[]): FittedHistory {
+    if (this.window) return fitHistory(history, this.window);
+    const messages = history.map(({ role, content }) => ({ role, content }));
+    return { messages, excludedMessages: 0, excludedTokens: 0 };
   }
 
   /**

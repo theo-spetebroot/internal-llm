@@ -25,6 +25,7 @@ import { resolveSystemPrompt } from './system-prompt.js';
         timeoutMs: config.get('LLM_TIMEOUT_MS', { infer: true }),
         firstTokenTimeoutMs: config.get('LLM_FIRST_TOKEN_TIMEOUT_MS', { infer: true }),
         contextTokens: config.get('LLM_CONTEXT_TOKENS', { infer: true }),
+        answerReserveTokens: config.get('LLM_ANSWER_RESERVE_TOKENS', { infer: true }),
         systemPrompt: resolveSystemPrompt({
           text: config.get('LLM_SYSTEM_PROMPT', { infer: true }),
           file: config.get('LLM_SYSTEM_PROMPT_FILE', { infer: true }),

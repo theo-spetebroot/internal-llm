@@ -42,6 +42,12 @@ export const CHAT_BUSY_CODES = ['CONVERSATION_BUSY', 'USER_BUSY'] as const;
 
 export type ChatBusyCode = (typeof CHAT_BUSY_CODES)[number];
 
+/**
+ * The `code` of the 400 that refuses a message too long for the context window of the model,
+ * even without the rest of the conversation. The web client words it.
+ */
+export const MESSAGE_EXCEEDS_CONTEXT = 'MESSAGE_EXCEEDS_CONTEXT';
+
 /** Generic, user-safe messages: provider error details are only logged. */
 export const CHAT_ERROR_MESSAGES: Record<ChatErrorCode, string> = {
   LLM_UNAVAILABLE: 'The language model server is unreachable',

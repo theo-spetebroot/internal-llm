@@ -625,7 +625,7 @@ export interface operations {
                     "text/event-stream": components["schemas"]["ChatEvent"];
                 };
             };
-            /** @description Empty or too long message */
+            /** @description Empty or too long message. With the `code` `MESSAGE_EXCEEDS_CONTEXT`, it does not fit in the context window of the model, even without the rest of the conversation. Nothing is saved and no generation starts. */
             400: {
                 headers: {
                     [name: string]: unknown;
