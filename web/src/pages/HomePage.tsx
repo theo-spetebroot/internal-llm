@@ -1,10 +1,11 @@
 import { CircleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useCurrentUser } from '@/auth/current-user';
-import { useChatStore } from '@/chat/chat-context';
+import { useChatStore, useDraft } from '@/chat/chat-context';
 import { Composer } from '@/chat/Composer';
+import { NEW_CONVERSATION_DRAFT } from '@/chat/draft-store';
 import { useCreateConversation } from '@/conversations/conversations-api';
 import { PageHeader } from '@/layout/PageHeader';
 
@@ -14,8 +15,17 @@ import { PageHeader } from '@/layout/PageHeader';
  */
 export function HomePage() {
   // Re-mounted on each visit (including the keyboard shortcut while already here), so the
-  // composer starts empty and focused.
+  // composer is focused.
   const { key } = useLocation();
+  const { drafts } = useChatStore();
+  // The text typed here is kept while another page is open. Asking for a new conversation while
+  // already here starts over, with an empty composer.
+  const shownKey = useRef(key);
+  useLayoutEffect(() => {
+    if (shownKey.current === key) return;
+    shownKey.current = key;
+    drafts.clear(NEW_CONVERSATION_DRAFT);
+  }, [key, drafts]);
   return <NewConversation key={key} />;
 }
 
@@ -24,13 +34,14 @@ function NewConversation() {
   const store = useChatStore();
   const navigate = useNavigate();
   const createConversation = useCreateConversation();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useDraft(NEW_CONVERSATION_DRAFT);
   const firstName = user.displayName.split(/\s+/)[0] ?? user.displayName;
 
   const send = (content: string) => {
     createConversation.mutate(undefined, {
       onSuccess: (conversation) => {
         // The answer keeps streaming in the store while the conversation page takes over.
+        setDraft('');
         void store.send(conversation.id, content);
         void navigate(`/c/${conversation.id}`);
       },

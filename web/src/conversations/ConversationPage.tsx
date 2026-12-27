@@ -2,8 +2,7 @@ import { CircleAlert, Square } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 
-import { useChatStore, useExchange } from '@/chat/chat-context';
-import type { Exchange } from '@/chat/chat-store';
+import { useChatStore, useDraft, useExchange } from '@/chat/chat-context';
 import { Composer } from '@/chat/Composer';
 import { messagesBefore } from '@/chat/exchange-messages';
 import { useStickToBottom } from '@/chat/use-stick-to-bottom';
@@ -77,16 +76,7 @@ function ConversationLoader({ conversationId }: { conversationId: string }) {
 function ConversationView({ conversation }: { conversation: ConversationDetail }) {
   const store = useChatStore();
   const exchange = useExchange(conversation.id);
-  const [draft, setDraft] = useState('');
-  // A message that was not saved goes back to the message box, once per failure, unless the user
-  // already typed something else. It may come from the home page (first message of a new
-  // conversation), or have failed while another page was open: hence from the store, not from
-  // `send` below. Set while rendering, so that the box never shows empty next to the error.
-  const [restored, setRestored] = useState<Exchange['controller']>();
-  if (exchange?.unsent && exchange.controller !== restored) {
-    setRestored(exchange.controller);
-    setDraft(draft || exchange.unsent);
-  }
+  const [draft, setDraft] = useDraft(conversation.id);
   const [editingTitle, setEditingTitle] = useState(false);
   const rename = useRenameConversation(conversation.id);
   // Optimistic: the new title shows while it is being saved.
@@ -106,7 +96,6 @@ function ConversationView({ conversation }: { conversation: ConversationDetail }
   const isEmpty = conversation.messages.length === 0 && !inProgress;
 
   const send = (content: string) => {
-    setDraft('');
     pin();
     void store.send(conversation.id, content);
   };
