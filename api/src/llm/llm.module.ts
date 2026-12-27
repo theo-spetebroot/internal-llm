@@ -27,6 +27,7 @@ import { resolveSystemPrompt } from './system-prompt.js';
         contextTokens: config.get('LLM_CONTEXT_TOKENS', { infer: true }),
         systemPrompt: resolveSystemPrompt({
           text: config.get('LLM_SYSTEM_PROMPT', { infer: true }),
+          file: config.get('LLM_SYSTEM_PROMPT_FILE', { infer: true }),
         }),
       }),
     },
