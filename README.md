@@ -702,6 +702,8 @@ docker compose logs -f api
 - **Streaming**: a store at the shell level (`web/src/chat/chat-store.ts`) runs each exchange,
   so an answer keeps streaming across navigation; once it ends, the saved messages move into
   the query cache. The stop button aborts the request (the API saves the partial answer).
+- **Drafts**: the text typed in a conversation, or on the home page, is kept while another page is
+  open, and comes back when a message is refused. In memory only: a reload or signing out erases it.
 - **Rendering**: answers are Markdown (react-markdown + remark-gfm, raw HTML never rendered).
   The Markdown renderer, Shiki (code highlighting, JavaScript regex engine, no WebAssembly) and
   each language grammar are loaded on demand.
