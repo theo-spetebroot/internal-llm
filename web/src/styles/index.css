@@ -153,8 +153,6 @@
 
   html {
     @apply bg-paper text-ink antialiased;
-    /* Avoid layout shifts when scrollbars appear. */
-    scrollbar-gutter: stable;
   }
 
   body {
