@@ -724,8 +724,8 @@ docker compose logs -f api
 ### Content-Security-Policy
 
 Nginx sends a strict policy with everything it serves itself (`web/nginx/security-headers.conf`),
-not with the answers of the API, which has [its own headers](#security-headers-of-the-api). It is
-**only reported for now** (`Content-Security-Policy-Report-Only`): nothing is blocked except framing.
+not with the answers of the API, which has [its own headers](#security-headers-of-the-api). The
+browser blocks whatever it does not allow, and nobody can put the pages in a frame.
 
 Scripts, styles, fonts, images and connections all come from the same origin, with no
 `'unsafe-inline'` nor `'unsafe-eval'`. What makes it possible:
@@ -740,7 +740,7 @@ Scripts, styles, fonts, images and connections all come from the same origin, wi
 - The images of an answer are shown as links: loading them would send a request to a server chosen
   by the model.
 
-**To see the violations**, open the browser console, filter on "Content Security Policy" and use the
+**To see what is blocked**, open the browser console, filter on "Content Security Policy" and use the
 application (in a private window: extensions cause violations of their own). The Docker workflow does
 it in Chrome too, and fails on any violation. To run the same check by hand, on a stack that uses the
 mock provider and with an administrator account:
