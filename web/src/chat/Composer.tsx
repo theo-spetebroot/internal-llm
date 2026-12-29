@@ -41,6 +41,14 @@ export function Composer({
     element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, [value]);
 
+  // A restored draft is continued from its end: browsers put the cursor at the start.
+  useLayoutEffect(() => {
+    const element = textarea.current;
+    if (!element) return;
+    element.setSelectionRange(element.value.length, element.value.length);
+    element.scrollTop = element.scrollHeight;
+  }, []);
+
   const send = () => {
     if (canSend) onSend(content);
   };
