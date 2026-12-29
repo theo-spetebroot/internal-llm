@@ -7,38 +7,33 @@
 // The account must be an administrator (the "Instance" view), and the API must use the mock
 // provider (its answer contains a code block). CHROME_PATH is the browser, `google-chrome` by
 // default.
-import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { spawn } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-const {
-  BASE_URL = "http://localhost:8080",
-  CSP_EMAIL,
-  CSP_PASSWORD,
-} = process.env;
-if (!CSP_EMAIL || !CSP_PASSWORD)
-  throw new Error("Set CSP_EMAIL and CSP_PASSWORD");
+const { BASE_URL = 'http://localhost:8080', CSP_EMAIL, CSP_PASSWORD } = process.env;
+if (!CSP_EMAIL || !CSP_PASSWORD) throw new Error('Set CSP_EMAIL and CSP_PASSWORD');
 
 const WIDTHS = [1440, 390];
 const WAIT_MS = 20_000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const chrome = spawn(process.env.CHROME_PATH ?? "google-chrome", [
-  "--headless=new",
-  "--remote-debugging-port=0",
-  "--no-first-run",
-  `--user-data-dir=${mkdtempSync(join(tmpdir(), "check-csp-"))}`,
-  "about:blank",
+const chrome = spawn(process.env.CHROME_PATH ?? 'google-chrome', [
+  '--headless=new',
+  '--remote-debugging-port=0',
+  '--no-first-run',
+  `--user-data-dir=${mkdtempSync(join(tmpdir(), 'check-csp-'))}`,
+  'about:blank',
 ]);
 
 /** Opens the DevTools connection; returns the function that sends a command. */
 async function connect() {
   const url = await new Promise((resolve, reject) => {
-    let output = "";
-    chrome.on("error", reject);
-    chrome.on("exit", () => reject(new Error(`Chrome stopped:\n${output}`)));
-    chrome.stderr.on("data", (data) => {
+    let output = '';
+    chrome.on('error', reject);
+    chrome.on('exit', () => reject(new Error(`Chrome stopped:\n${output}`)));
+    chrome.stderr.on('data', (data) => {
       output += data;
       const match = /ws:\/\/\S+/.exec(output);
       if (match) resolve(match[0]);
@@ -47,7 +42,7 @@ async function connect() {
   const socket = new WebSocket(url);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;
-    socket.onerror = () => reject(new Error("No connection to Chrome"));
+    socket.onerror = () => reject(new Error('No connection to Chrome'));
   });
   const pending = new Map();
   let lastId = 0;
@@ -77,28 +72,26 @@ const RECORD_VIOLATIONS = `document.addEventListener('securitypolicyviolation', 
 
 /** The journey of a user at one window width, in a fresh session. Returns the violations. */
 async function checkWidth(send, width) {
-  const { browserContextId } = await send("Target.createBrowserContext");
-  const { targetId } = await send("Target.createTarget", {
-    url: "about:blank",
+  const { browserContextId } = await send('Target.createBrowserContext');
+  const { targetId } = await send('Target.createTarget', {
+    url: 'about:blank',
     browserContextId,
   });
-  const { sessionId } = await send("Target.attachToTarget", {
+  const { sessionId } = await send('Target.attachToTarget', {
     targetId,
     flatten: true,
   });
   const page = (method, params) => send(method, params, sessionId);
 
   const run = async (expression) => {
-    const { result, exceptionDetails } = await page("Runtime.evaluate", {
+    const { result, exceptionDetails } = await page('Runtime.evaluate', {
       expression,
       returnByValue: true,
       awaitPromise: true,
       userGesture: true,
     });
     if (exceptionDetails) {
-      throw new Error(
-        `${expression}: ${exceptionDetails.exception?.description}`,
-      );
+      throw new Error(`${expression}: ${exceptionDetails.exception?.description}`);
     }
     return result.value;
   };
@@ -107,22 +100,16 @@ async function checkWidth(send, width) {
       // The page may be loading.
       if (await run(condition).catch(() => false)) return;
     }
-    const text = await run("document.body.innerText.slice(0, 300)").catch(
-      () => "",
-    );
-    throw new Error(
-      `Never true at ${width} px: ${condition}\nThe page shows: ${text}`,
-    );
+    const text = await run('document.body.innerText.slice(0, 300)').catch(() => '');
+    throw new Error(`Never true at ${width} px: ${condition}\nThe page shows: ${text}`);
   };
   const open = async (path, ready) => {
-    await page("Page.navigate", { url: BASE_URL + path });
-    await until(
-      `location.pathname + location.search === ${JSON.stringify(path)} && ${ready}`,
-    );
+    await page('Page.navigate', { url: BASE_URL + path });
+    await until(`location.pathname + location.search === ${JSON.stringify(path)} && ${ready}`);
   };
   const type = async (selector, text) => {
     await run(`document.querySelector(${JSON.stringify(selector)}).focus()`);
-    await page("Input.insertText", { text });
+    await page('Input.insertText', { text });
   };
   /** Clicks the element whose accessible name, or text, starts with `name`. */
   const click = async (name) => {
@@ -131,63 +118,53 @@ async function checkWidth(send, width) {
     await until(`!!${element}`);
     await run(`${element}.click()`);
   };
-  const has = (selector) =>
-    `!!document.querySelector(${JSON.stringify(selector)})`;
+  const has = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`;
 
-  await page("Page.enable");
-  await page("Page.addScriptToEvaluateOnNewDocument", {
+  await page('Page.enable');
+  await page('Page.addScriptToEvaluateOnNewDocument', {
     source: RECORD_VIOLATIONS,
   });
-  await page("Emulation.setDeviceMetricsOverride", {
+  await page('Emulation.setDeviceMetricsOverride', {
     width,
     height: 800,
     deviceScaleFactor: 1,
     mobile: false,
   });
 
-  await open("/login", has("input[type=password]"));
-  await type("input[type=email]", CSP_EMAIL);
-  await type("input[type=password]", CSP_PASSWORD);
+  await open('/login', has('input[type=password]'));
+  await type('input[type=email]', CSP_EMAIL);
+  await type('input[type=password]', CSP_PASSWORD);
   await run(`document.querySelector('form').requestSubmit()`);
-  await until(has("main textarea"));
+  await until(has('main textarea'));
 
   // An answer, with its code highlighted.
-  await type("main textarea", "Hello");
-  await click("Envoyer");
-  await until(has(".code-block code span[style]"));
-  await until(
-    `!${has(".is-streaming")} && !document.querySelector('[aria-label^="Arrêter"]')`,
-  );
-  await click("Copier");
+  await type('main textarea', 'Hello');
+  await click('Envoyer');
+  await until(has('.code-block code span[style]'));
+  await until(`!${has('.is-streaming')} && !document.querySelector('[aria-label^="Arrêter"]')`);
+  await click('Copier');
 
-  await click("Supprimer");
-  await until(has("[role=alertdialog]"));
-  await click("Annuler");
-  await until(`!${has("[role=alertdialog]")}`);
+  await click('Supprimer');
+  await until(has('[role=alertdialog]'));
+  await click('Annuler');
+  await until(`!${has('[role=alertdialog]')}`);
 
   if (width < 768) {
-    await click("Ouvrir la navigation");
-    await until(has("[role=dialog]"));
+    await click('Ouvrir la navigation');
+    await until(has('[role=dialog]'));
   }
-  for (const theme of ["Sombre", "Clair", "Système"]) await click(theme);
+  for (const theme of ['Sombre', 'Clair', 'Système']) await click(theme);
 
-  for (const path of ["/usage", "/usage?vue=instance"]) {
-    await open(
-      path,
-      `document.querySelectorAll('figure details').length === 2`,
-    );
-    await run(
-      `document.querySelectorAll('details').forEach((table) => { table.open = true; })`,
-    );
+  for (const path of ['/usage', '/usage?vue=instance']) {
+    await open(path, `document.querySelectorAll('figure details').length === 2`);
+    await run(`document.querySelectorAll('details').forEach((table) => { table.open = true; })`);
   }
-  await open("/unknown/page", has("main h1, main p"));
+  await open('/unknown/page', has('main h1, main p'));
   // The events are sent asynchronously.
   await sleep(500);
 
   // The recorder works: a script the policy forbids is seen.
-  const violations = await run(
-    `JSON.parse(sessionStorage.getItem('csp-violations') ?? '[]')`,
-  );
+  const violations = await run(`JSON.parse(sessionStorage.getItem('csp-violations') ?? '[]')`);
   await run(`document.head.append(Object.assign(document.createElement('script'), {
     textContent: 'void 0' }))`);
   await until(
