@@ -35,6 +35,43 @@ describe('Markdown', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
+  it('shows images as links, without loading them', () => {
+    const { container } = render(
+      <Markdown>
+        {'![Un schéma](https://exemple.fr/schema.png) ![](https://exemple.fr/sans-texte.png)'}
+      </Markdown>,
+    );
+
+    expect(container.querySelector('img')).toBeNull();
+    const link = screen.getByRole('link', { name: 'Un schéma' });
+    expect(link).toHaveAttribute('href', 'https://exemple.fr/schema.png');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(
+      screen.getByRole('link', { name: 'https://exemple.fr/sans-texte.png' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps only the text of an image that is inside a link', () => {
+    const { container } = render(
+      <Markdown>{'[![Statut](https://exemple.fr/badge.svg)](https://exemple.fr/ci)'}</Markdown>,
+    );
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Statut' })).toHaveAttribute(
+      'href',
+      'https://exemple.fr/ci',
+    );
+  });
+
+  it('gives no link to an image whose address is unsafe', () => {
+    render(<Markdown>{'![photo](javascript:alert(1))'}</Markdown>);
+
+    expect(screen.getByText('photo')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('never renders raw HTML', () => {
     const { container } = render(
       <Markdown>
