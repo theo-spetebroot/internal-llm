@@ -819,13 +819,22 @@ block, which is why the moderate `minimatch` advisories above need no exception.
   checks a branch that nobody touches. The weekly Dependabot updates (below) keep the lockfiles
   moving in the meantime.
 
-**Image scan.** The _Docker image_ jobs of the API and Web workflows scan the three images
-(`api`, `migrate`, `web`) with [Trivy](https://trivy.dev/), the action being pinned on a commit
-hash. They fail on **fixed** HIGH and CRITICAL vulnerabilities, operating system packages and
-libraries alike; a vulnerability with no fix yet is ignored, as a rebuild cannot solve it.
+**Image scan.** The three images (`api`, `migrate`, `web`) are scanned with
+[Trivy](https://trivy.dev/), the action being pinned on a commit hash. Only **fixed** HIGH and
+CRITICAL vulnerabilities count, operating system packages and libraries alike; a vulnerability with
+no fix yet is ignored, as a rebuild cannot solve it.
 
-- The Node base image is an exact tag. A red scan on a pull request usually means Debian
-  published a fix after that tag was built: bump the tag (Dependabot proposes it weekly).
+- **On a pull request**, the _Docker image_ jobs of the API and Web workflows always build the
+  images, but only scan them, and fail on a finding, when the pull request touches what decides
+  their packages: the `Dockerfile`, `package.json` or `package-lock.json` of the project, or the
+  Nginx configuration (`web/nginx/`). Otherwise the scan steps are skipped and the job succeeds, so
+  the required checks are always reported.
+- **Every Monday**, the _Image scan_ workflow (`.github/workflows/image-scan.yml`) builds the three
+  images from `main`, without the build cache, and scans them. When it finds something, it opens the
+  issue "Fixable vulnerabilities in the Docker images", or updates it if it is still open. It can be
+  started by hand from the Actions tab. Close the issue once a scan finds nothing.
+- The Node base image is an exact tag. A finding usually means Debian published a fix after that tag
+  was built: bump the tag (Dependabot proposes it weekly).
 - The Nginx image is only rebuilt with each Nginx release, so the `runtime` stage of
   `web/Dockerfile` runs `apt-get upgrade` itself. A cached layer would replay an old upgrade, so
   the web build of the CI and the publish workflow build that stage with `no-cache-filter`.

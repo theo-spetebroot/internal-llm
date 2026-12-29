@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       api: ${{ steps.filter.outputs.api }}
+      scan: ${{ steps.filter.outputs.scan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -33,6 +34,11 @@ jobs:
               - '.github/workflows/api.yml'
               - '.github/scripts/**'
               - '.github/audit-exceptions.json'
+            # What decides the packages of the images. The rest is scanned every week (image-scan.yml).
+            scan:
+              - 'api/Dockerfile'
+              - 'api/package.json'
+              - 'api/package-lock.json'
 
   checks:
     name: Lint, test, contract
@@ -114,7 +120,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # `load` puts the images in the Docker daemon, where the scan reads them.
+      # `load` puts the images in the Docker daemon, where the scan reads them. They are built even
+      # when the scan is skipped, to know that they still build.
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -135,6 +142,7 @@ jobs:
           tags: internal-llm-migrate:scan
           cache-from: type=gha,scope=api
       - name: Scan the API image
+        if: needs.changes.outputs.scan == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: internal-llm-api:scan
@@ -143,6 +151,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
       - name: Scan the migrate image
+        if: needs.changes.outputs.scan == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: internal-llm-migrate:scan
