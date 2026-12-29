@@ -1,4 +1,5 @@
 import type { Element, ElementContent } from 'hast';
+import { createContext, useContext } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -29,13 +30,37 @@ function readCodeBlock(pre: Element | undefined): { code: string; language?: str
   return language ? { code: text, language } : { code: text };
 }
 
+const InsideLink = createContext(false);
+
+/**
+ * An image of an answer, shown as a link to it. Loading it would send a request to a server
+ * chosen by the model, which could carry the conversation away in its address; the
+ * Content-Security-Policy blocks it too.
+ */
+function ImageLink({ src, alt }: { src: string | undefined; alt: string | undefined }) {
+  const insideLink = useContext(InsideLink);
+  const text = [alt, src].find(Boolean) ?? 'image';
+  // No link in a link, and none without an address (`urlTransform` empties the unsafe ones).
+  if (insideLink || !src) return <>{text}</>;
+  return (
+    <a href={src} target="_blank" rel="noopener noreferrer">
+      {text}
+    </a>
+  );
+}
+
 /**
  * Element overrides. Raw HTML in the source is never rendered (react-markdown escapes it and
  * no rehype-raw plugin is used), and unsafe link protocols are dropped by its default
  * `urlTransform`.
  */
 const components: Components = {
-  a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+  a: ({ node: _node, ...props }) => (
+    <InsideLink value={true}>
+      <a {...props} target="_blank" rel="noopener noreferrer" />
+    </InsideLink>
+  ),
+  img: ({ src, alt }) => <ImageLink src={typeof src === 'string' ? src : undefined} alt={alt} />,
   // Wide tables scroll inside their own box instead of widening the page.
   table: ({ node: _node, ...props }) => (
     <div className="table-scroll">

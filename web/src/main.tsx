@@ -1,3 +1,5 @@
+// First: it configures Zod before any schema is defined.
+import '@/lib/zod-config';
 import '@/styles/index.css';
 
 import { StrictMode } from 'react';

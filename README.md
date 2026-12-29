@@ -372,7 +372,8 @@ origin as the web client:
   of the API. It will be set by that proxy with the HTTPS setup (milestone 4), where
   `includeSubDomains` can be decided for the whole domain.
 
-The static files served by Nginx get their own headers from `web/nginx/security-headers.conf`.
+The static files served by Nginx get their own headers from `web/nginx/security-headers.conf`
+(see [Content-Security-Policy](#content-security-policy)).
 
 **The Swagger UI stays reachable in production** at `/api/docs` (and `/api/docs-json`), through
 Nginx like the rest of `/api/`. It is a decision, not an oversight: the OpenAPI document is
@@ -719,6 +720,36 @@ docker compose logs -f api
   the bars are grouped by week when there is not enough room for a visible bar per day.
 - **Tests**: Vitest + Testing Library against the real routes and providers, with an in-memory
   API mocked by MSW (`web/src/test/server.ts`), including the SSE stream and the stats routes.
+
+### Content-Security-Policy
+
+Nginx sends a strict policy with everything it serves itself (`web/nginx/security-headers.conf`),
+not with the answers of the API, which has [its own headers](#security-headers-of-the-api). It is
+**only reported for now** (`Content-Security-Policy-Report-Only`): nothing is blocked except framing.
+
+Scripts, styles, fonts, images and connections all come from the same origin, with no
+`'unsafe-inline'` nor `'unsafe-eval'`. What makes it possible:
+
+- The theme is applied before the first paint by a file, `web/public/theme-init.js`, not by an
+  inline script. React sets the styles of the elements (Shiki's colours, the bars of the charts)
+  from its own script, which the policy allows.
+- Radix adds a fixed `<style>` to the page while a dialog or the drawer is open: its hash is in
+  `style-src`, the only exception of the policy.
+- Fonts are never inlined in the stylesheet (`assetsInlineLimit` in `web/vite.config.ts`), and Zod
+  does not generate code (`web/src/lib/zod-config.ts`).
+- The images of an answer are shown as links: loading them would send a request to a server chosen
+  by the model.
+
+**To see the violations**, open the browser console, filter on "Content Security Policy" and use the
+application (in a private window: extensions cause violations of their own). The Docker workflow does
+it in Chrome too, and fails on any violation. To run the same check by hand, on a stack that uses the
+mock provider and with an administrator account:
+
+```sh
+BASE_URL=http://localhost:8080 CSP_EMAIL=... CSP_PASSWORD=... node .github/scripts/check-csp.mjs
+```
+
+The Vite development server sends no policy: it needs inline scripts.
 
 ## Development workflow
 
