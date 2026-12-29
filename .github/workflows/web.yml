@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       web: ${{ steps.filter.outputs.web }}
+      scan: ${{ steps.filter.outputs.scan }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -34,6 +35,12 @@ jobs:
               - '.github/workflows/web.yml'
               - '.github/scripts/**'
               - '.github/audit-exceptions.json'
+            # What decides the packages of the image. The rest is scanned every week (image-scan.yml).
+            scan:
+              - 'web/Dockerfile'
+              - 'web/package.json'
+              - 'web/package-lock.json'
+              - 'web/nginx/**'
 
   checks:
     name: Lint, test, build
@@ -99,7 +106,8 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # `load` puts the image in the Docker daemon, where the scan reads it. The runtime stage
       # upgrades the Debian packages of the Nginx image: it never comes from the cache, or the
-      # scan would judge an old upgrade.
+      # scan would judge an old upgrade. The image is built even when the scan is skipped, to know
+      # that it still builds.
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -113,6 +121,7 @@ jobs:
           # once took 18 minutes for the web image, whose build stage is large and cheap to redo.
           cache-to: type=gha,scope=web,mode=min
       - name: Scan the web image
+        if: needs.changes.outputs.scan == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: internal-llm-web:scan
