@@ -139,6 +139,25 @@ jobs:
           curl -fsS "$BASE_URL/" | grep -q '<div id="root">'
           curl -fsS "$BASE_URL/c/unknown" | grep -q '<div id="root">'
 
+      # The strict policy is on everything Nginx serves itself, and on nothing of the API, which
+      # has its own headers: the Swagger UI needs an inline script.
+      - name: Content-Security-Policy through Nginx
+        run: |
+          policy="^content-security-policy-report-only: default-src 'self'; script-src 'self'; "
+          asset="$(curl -fsS "$BASE_URL/" | grep -oE '/assets/[^"]+\.js' | head -n 1)"
+          test -n "$asset"
+          for path in / /c/unknown /theme-init.js "$asset" /assets/missing.js; do
+            curl -sS -D headers.txt -o /dev/null "$BASE_URL$path"
+            grep -qi "$policy" headers.txt || { echo "::error::No policy on $path"; exit 1; }
+          done
+          for path in /api/health /api/docs /api/docs/swagger-ui-bundle.js; do
+            curl -fsS -D headers.txt -o /dev/null "$BASE_URL$path"
+            if grep -qi '^content-security-policy' headers.txt; then
+              echo "::error::Unexpected policy on $path"
+              exit 1
+            fi
+          done
+
       - name: Create a user, log in and stream an answer through Nginx
         run: |
           password="$(openssl rand -hex 16)"
