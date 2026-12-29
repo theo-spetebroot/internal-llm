@@ -111,6 +111,29 @@ describe('drafts', () => {
     expect(composer()).toHaveValue('Bonj-our');
   });
 
+  it('are continued from their end when coming back to a conversation', async () => {
+    const { user, openA, openB } = await openApp();
+    await user.type(composer(), 'Première ligne{Shift>}{Enter}{/Shift}Seconde');
+    await openB();
+    await openA();
+
+    expect(composer()).toHaveFocus();
+    await user.keyboard(' ligne');
+    expect(composer()).toHaveValue('Première ligne\nSeconde ligne');
+  });
+
+  it('are continued from their end when coming back to the home page', async () => {
+    const { user, openHome, openUsage } = await openApp();
+    await openHome();
+    await user.type(composer(), 'Nouvelle');
+    await openUsage();
+    await openHome();
+
+    expect(composer()).toHaveFocus();
+    await user.keyboard(' idée');
+    expect(composer()).toHaveValue('Nouvelle idée');
+  });
+
   it('are gone after signing out', async () => {
     const { user, openA } = await openApp();
     await user.type(composer(), 'Privé');
