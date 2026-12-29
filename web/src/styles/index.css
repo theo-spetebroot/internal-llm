@@ -316,6 +316,8 @@
     }
     & th,
     & td {
+      /* Unlike `anywhere`, keeps the columns as wide as their longest word: the box scrolls. */
+      overflow-wrap: break-word;
       padding: 8px 12px;
       border-bottom: 1px solid var(--rule);
       text-align: left;
