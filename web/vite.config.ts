@@ -22,6 +22,11 @@ export default defineConfig(({ mode }) => {
       // production, where the web server proxies /api to the API container.
       proxy: { '/api': { target: apiTarget } },
     },
+    build: {
+      // Every asset stays a file. Vite would put the smallest fonts in the stylesheet as `data:`
+      // URLs, which the Content-Security-Policy does not allow (nginx/security-headers.conf).
+      assetsInlineLimit: 0,
+    },
     test: {
       environment: 'jsdom',
       include: ['src/**/*.test.{ts,tsx}'],
