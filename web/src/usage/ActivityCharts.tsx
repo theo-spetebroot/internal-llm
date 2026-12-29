@@ -18,7 +18,7 @@ const TOKENS: ChartSeries[] = [
 /** The requests and the tokens of each day of the period. */
 export function ActivityCharts({ stats }: { stats: UserStats }) {
   return (
-    <section aria-label="Activité par jour" className="grid gap-3.5 md:grid-cols-2">
+    <section aria-label="Activité par jour" className="grid gap-3.5 xl:grid-cols-2">
       <BarChart
         title="Requêtes par jour"
         weeklyTitle="Requêtes par semaine"

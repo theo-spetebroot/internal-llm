@@ -262,20 +262,26 @@ export function BarChart({
             <caption className="sr-only">{title}</caption>
             <thead className="sticky top-0 bg-sidebar">
               <tr>
-                <th scope="col" className="px-3 py-2 text-xs font-semibold text-ink-2">
+                <th
+                  scope="col"
+                  className="px-1.5 py-2 text-xs font-semibold text-ink-2 first:pl-3 last:pr-3"
+                >
                   {weekly ? 'Semaine' : 'Jour'}
                 </th>
                 {series.map((part) => (
                   <th
                     key={part.id}
                     scope="col"
-                    className="px-3 py-2 text-right text-xs font-semibold text-ink-2"
+                    className="px-1.5 py-2 text-right text-xs font-semibold text-ink-2 first:pl-3 last:pr-3"
                   >
                     {part.label}
                   </th>
                 ))}
                 {stacked && (
-                  <th scope="col" className="px-3 py-2 text-right text-xs font-semibold text-ink-2">
+                  <th
+                    scope="col"
+                    className="px-1.5 py-2 text-right text-xs font-semibold text-ink-2 first:pl-3 last:pr-3"
+                  >
                     Total
                   </th>
                 )}
@@ -284,16 +290,21 @@ export function BarChart({
             <tbody>
               {days.map((day) => (
                 <tr key={day.date} className="border-t border-rule">
-                  <th scope="row" className="px-3 py-1.5 font-normal text-ink-2">
+                  <th
+                    scope="row"
+                    className="px-1.5 py-1.5 font-normal text-ink-2 first:pl-3 last:pr-3"
+                  >
                     {formatPoint(day)}
                   </th>
                   {series.map((part) => (
-                    <td key={part.id} className="px-3 py-1.5 text-right">
+                    <td key={part.id} className="px-1.5 py-1.5 text-right first:pl-3 last:pr-3">
                       {formatCount(part.value(day))}
                     </td>
                   ))}
                   {stacked && (
-                    <td className="px-3 py-1.5 text-right">{formatCount(totalOf(day))}</td>
+                    <td className="px-1.5 py-1.5 text-right first:pl-3 last:pr-3">
+                      {formatCount(totalOf(day))}
+                    </td>
                   )}
                 </tr>
               ))}
